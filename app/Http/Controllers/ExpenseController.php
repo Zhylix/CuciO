@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\Expense\StoreExpenseRequest;
+use App\Http\Requests\Expense\UpdateExpenseRequest;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use App\Services\ExpenseService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ExpenseController extends Controller
+{
+    public function __construct(
+        private readonly ExpenseService $expenseService
+    ) {}
+
+    public function index(Request $request): View
+    {
+        Gate::authorize('viewAny', Expense::class);
+
+        $query = Expense::with(['user', 'expenseCategory'])
+            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('expense_date', '>=', $request->string('date_from')))
+            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('expense_date', '<=', $request->string('date_to')))
+            ->when($request->filled('expense_category_id'), fn ($q) => $q->where('expense_category_id', $request->integer('expense_category_id')));
+
+        $filteredTotal = (int) (clone $query)->sum('amount');
+
+        $expenses = $query
+            ->latest('expense_date')
+            ->latest('id')
+            ->paginate(20)
+            ->withQueryString();
+
+        $categories = ExpenseCategory::where('is_active', true)->orderBy('name')->get();
+
+        return view('expenses.index', compact('expenses', 'categories', 'filteredTotal'));
+    }
+
+    public function store(StoreExpenseRequest $request): RedirectResponse
+    {
+        Gate::authorize('create', Expense::class);
+
+        $this->expenseService->create(
+            $request->validated(),
+            $request->user(),
+            $request->file('receipt')
+        );
+
+        return redirect()->route('expenses.index')->with('success', __('app.saved_successfully'));
+    }
+
+    public function edit(Expense $expense): View
+    {
+        Gate::authorize('update', $expense);
+
+        $categories = ExpenseCategory::where('is_active', true)->orderBy('name')->get();
+
+        return view('expenses.edit', compact('expense', 'categories'));
+    }
+
+    public function update(UpdateExpenseRequest $request, Expense $expense): RedirectResponse
+    {
+        Gate::authorize('update', $expense);
+
+        $this->expenseService->update(
+            $expense,
+            $request->validated(),
+            $request->file('receipt')
+        );
+
+        return redirect()->route('expenses.index')->with('success', __('app.updated_successfully'));
+    }
+
+    public function receipt(Expense $expense): StreamedResponse
+    {
+        Gate::authorize('view', $expense);
+
+        abort_unless($expense->receipt_path && Storage::disk('local')->exists($expense->receipt_path), 404);
+
+        return Storage::disk('local')->response($expense->receipt_path);
+    }
+
+    public function destroy(Expense $expense): RedirectResponse
+    {
+        Gate::authorize('delete', $expense);
+
+        $this->expenseService->delete($expense);
+
+        return redirect()->route('expenses.index')->with('success', __('app.deleted_successfully'));
+    }
+}

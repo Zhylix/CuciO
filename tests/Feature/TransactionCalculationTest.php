@@ -1,0 +1,170 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Service;
+use App\Models\ServicePrice;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Models\VehicleType;
+use App\Models\Washer;
+use App\Services\RolePermissionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class TransactionCalculationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        app(RolePermissionService::class)->ensureRolesExist();
+    }
+
+    public function test_transaction_resolves_service_price_per_vehicle_type_and_calculates_discount_and_total(): void
+    {
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $suv = VehicleType::factory()->create(['name' => 'SUV', 'code' => 'SUV']);
+        $washer = Washer::factory()->create(['commission_type' => 'percentage', 'commission_value' => 10]);
+
+        $wash = Service::factory()->create(['name' => 'Snow Wash', 'price' => 40000]);
+        $wax = Service::factory()->create(['name' => 'Body Wax', 'price' => 30000]);
+
+        ServicePrice::create(['service_id' => $wash->id, 'vehicle_type_id' => $suv->id, 'price' => 60000, 'is_active' => true]);
+        ServicePrice::create(['service_id' => $wax->id, 'vehicle_type_id' => $suv->id, 'price' => 50000, 'is_active' => true]);
+
+        $response = $this->actingAs($cashier)->post(route('transactions.store'), [
+            'plate_number' => 'B 7777 SUV',
+            'vehicle_type_id' => $suv->id,
+            'washer_id' => $washer->id,
+            'payment_status' => 'paid',
+            'payment_method' => 'qris',
+            'discount_amount' => 15000,
+            'items' => [
+                ['service_id' => $wash->id, 'quantity' => 1, 'washer_id' => $washer->id],
+                ['service_id' => $wax->id, 'quantity' => 2, 'washer_id' => $washer->id],
+            ],
+        ]);
+
+        $response->assertRedirect(route('pos.index'));
+
+        // Subtotal = 60,000 + (50,000 * 2) = 160,000; Discount = 15,000; Total = 145,000
+        $this->assertDatabaseHas('transactions', [
+            'plate_number' => 'B 7777 SUV',
+            'subtotal' => 160000,
+            'discount_amount' => 15000,
+            'total_amount' => 145000,
+            'washer_commission' => 14500,
+        ]);
+    }
+
+    public function test_discount_cannot_exceed_subtotal(): void
+    {
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $vt = VehicleType::factory()->create();
+        $service = Service::factory()->create(['price' => 25000]);
+
+        $this->actingAs($cashier)->post(route('transactions.store'), [
+            'plate_number' => 'B 1234 ABC',
+            'vehicle_type_id' => $vt->id,
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'discount_amount' => 100000,
+            'items' => [
+                ['service_id' => $service->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect(route('pos.index'));
+
+        $this->assertDatabaseHas('transactions', [
+            'plate_number' => 'B 1234 ABC',
+            'subtotal' => 25000,
+            'discount_amount' => 25000,
+            'total_amount' => 0,
+        ]);
+    }
+
+    public function test_cashier_can_only_edit_todays_transaction_while_owner_and_manager_can_edit_any(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $manager = User::factory()->create(['is_active' => true]);
+        $manager->assignRole('manager');
+
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $todayTx = Transaction::create([
+            'invoice_number' => 'INV-TODAY-01',
+            'plate_number' => 'B 1000 NOW',
+            'cashier_id' => $cashier->id,
+            'wash_status' => 'waiting',
+            'payment_status' => 'unpaid',
+            'payment_method' => 'cash',
+            'subtotal' => 50000,
+            'total_amount' => 50000,
+            'transaction_at' => now(),
+        ]);
+
+        $yesterdayTx = Transaction::create([
+            'invoice_number' => 'INV-OLD-01',
+            'plate_number' => 'B 1000 OLD',
+            'cashier_id' => $cashier->id,
+            'wash_status' => 'waiting',
+            'payment_status' => 'unpaid',
+            'payment_method' => 'cash',
+            'subtotal' => 50000,
+            'total_amount' => 50000,
+            'transaction_at' => now()->subDay(),
+        ]);
+
+        $this->actingAs($cashier)
+            ->patch(route('transactions.status', $todayTx), ['wash_status' => 'washing'])
+            ->assertRedirect();
+
+        $this->actingAs($cashier)
+            ->patch(route('transactions.status', $yesterdayTx), ['wash_status' => 'washing'])
+            ->assertForbidden();
+
+        $this->actingAs($manager)
+            ->patch(route('transactions.status', $yesterdayTx), ['wash_status' => 'washing'])
+            ->assertRedirect();
+
+        $this->actingAs($owner)
+            ->patch(route('transactions.status', $yesterdayTx), ['wash_status' => 'ready'])
+            ->assertRedirect();
+
+        $this->assertSame('ready', $yesterdayTx->fresh()->wash_status);
+    }
+
+    public function test_printable_receipt_is_always_in_english(): void
+    {
+        $cashier = User::factory()->create(['locale' => 'id', 'is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $tx = Transaction::create([
+            'invoice_number' => 'INV-RCP-01',
+            'plate_number' => 'B 2026 RCP',
+            'cashier_id' => $cashier->id,
+            'wash_status' => 'completed',
+            'payment_status' => 'paid',
+            'payment_method' => 'qris',
+            'subtotal' => 50000,
+            'discount_amount' => 5000,
+            'total_amount' => 45000,
+            'transaction_at' => now(),
+        ]);
+
+        $response = $this->actingAs($cashier)->get(route('transactions.receipt', $tx));
+
+        $response->assertOk();
+        $response->assertSee('Plate Number:');
+        $response->assertSee('Payment Method');
+        $response->assertSee('Print Receipt');
+    }
+}

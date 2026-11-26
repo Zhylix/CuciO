@@ -1,0 +1,113 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\Sheets\SyncModelToSheetJob;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use App\Models\Service;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Models\VehicleType;
+use App\Services\RolePermissionService;
+use App\Services\Sheets\SheetsFormatter;
+use App\Services\Sheets\SheetsSyncService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+class SheetsSyncFase5Test extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        app(RolePermissionService::class)->ensureRolesExist();
+    }
+
+    public function test_all_six_tabs_and_headers_are_in_english(): void
+    {
+        $formatter = app(SheetsFormatter::class);
+
+        $this->assertSame('Income', config('sheets.tabs.income'));
+        $this->assertSame('Expenses', config('sheets.tabs.expenses'));
+        $this->assertSame('Inventory Purchases', config('sheets.tabs.inventory_purchases'));
+        $this->assertSame('Inventory Usage', config('sheets.tabs.inventory_usage'));
+        $this->assertSame('Stock Balance', config('sheets.tabs.stock_balance'));
+        $this->assertSame('Monthly Summary', config('sheets.tabs.monthly_summary'));
+
+        $this->assertSame('Invoice Number', $formatter->headersFor('income')[0]);
+        $this->assertSame('Expense Date', $formatter->headersFor('expenses')[1]);
+        $this->assertSame('Purchase Date', $formatter->headersFor('inventory_purchases')[1]);
+        $this->assertSame('Usage Date', $formatter->headersFor('inventory_usage')[1]);
+        $this->assertSame('Current Stock', $formatter->headersFor('stock_balance')[3]);
+        $this->assertSame('Net Profit (IDR)', $formatter->headersFor('monthly_summary')[7]);
+    }
+
+    public function test_sheets_commands_run_cleanly(): void
+    {
+        $this->artisan('sheets:check')->assertSuccessful();
+        $this->artisan('sheets:setup')->assertSuccessful();
+        $this->artisan('sheets:rebuild --sync')->assertSuccessful();
+
+        $this->assertDatabaseHas('sheet_sync_logs', [
+            'job_name' => 'sheets:rebuild --sync',
+            'tab_name' => 'Income',
+        ]);
+    }
+
+    public function test_model_create_and_delete_dispatch_sync_job_and_track_sheet_row_id(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $vt = VehicleType::factory()->create();
+        $service = Service::factory()->create(['price' => 50000]);
+
+        $this->actingAs($owner)->post(route('transactions.store'), [
+            'plate_number' => 'B 5555 SHP',
+            'vehicle_type_id' => $vt->id,
+            'payment_status' => 'paid',
+            'payment_method' => 'qris',
+            'items' => [['service_id' => $service->id, 'quantity' => 1]],
+        ])->assertRedirect(route('pos.index'));
+
+        Queue::assertPushedOn('sheets', SyncModelToSheetJob::class);
+
+        $tx = Transaction::firstOrFail();
+        $this->assertNull($tx->sheet_row_id);
+
+        // Execute syncModel directly (simulating worker)
+        app(SheetsSyncService::class)->syncModel($tx, 'upsert');
+        $this->assertNotNull($tx->fresh()->sheet_row_id);
+
+        // Delete clears sheet_row_id
+        app(SheetsSyncService::class)->syncModel($tx->fresh(), 'delete');
+        $this->assertNull($tx->fresh()->sheet_row_id);
+    }
+
+    public function test_expense_observer_dispatches_sync_job(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $category = ExpenseCategory::factory()->create();
+
+        Expense::create([
+            'expense_date' => now()->toDateString(),
+            'expense_category_id' => $category->id,
+            'category' => 'utilities',
+            'description' => 'Water bill',
+            'amount' => 100000,
+            'payment_method' => 'cash',
+            'user_id' => $owner->id,
+        ]);
+
+        Queue::assertPushedOn('sheets', SyncModelToSheetJob::class);
+    }
+}

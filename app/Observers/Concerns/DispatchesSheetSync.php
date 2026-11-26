@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Observers\Concerns;
+
+use App\Models\SheetSyncLog;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+trait DispatchesSheetSync
+{
+    protected function safeDispatch(string $jobClass, string $tabName): void
+    {
+        try {
+            $delay = now()->addSeconds((int) config('sheets.debounce_seconds', 8));
+            $queue = (string) config('sheets.queue', 'sheets');
+
+            $jobClass::dispatch()
+                ->delay($delay)
+                ->onQueue($queue);
+        } catch (Throwable $e) {
+            $this->logDispatchFailure($jobClass, $tabName, $e);
+        }
+    }
+
+    protected function safeDispatchModel(string $jobClass, Model $model, string $action, string $tabName): void
+    {
+        try {
+            $delay = now()->addSeconds((int) config('sheets.debounce_seconds', 8));
+            $queue = (string) config('sheets.queue', 'sheets');
+
+            $jobClass::dispatch($model::class, (int) $model->getKey(), $action)
+                ->delay($delay)
+                ->onQueue($queue);
+        } catch (Throwable $e) {
+            $this->logDispatchFailure($jobClass, $tabName, $e);
+        }
+    }
+
+    private function logDispatchFailure(string $jobClass, string $tabName, Throwable $e): void
+    {
+        Log::error("Failed to dispatch {$jobClass}: {$e->getMessage()}");
+
+        try {
+            SheetSyncLog::create([
+                'job_name' => $jobClass,
+                'tab_name' => $tabName,
+                'action' => 'dispatch',
+                'status' => 'failed',
+                'error_message' => $e->getMessage(),
+                'started_at' => now(),
+                'finished_at' => now(),
+            ]);
+        } catch (Throwable) {
+            // Never break primary MySQL transaction
+        }
+    }
+}
