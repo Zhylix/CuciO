@@ -8,7 +8,7 @@
         <form action="{{ route('customers.store') }}" method="POST" class="space-y-3">
             @csrf
             <x-input name="name" :label="__('app.name')" :value="old('name')" required />
-            <x-input name="phone" :label="__('app.phone')" :value="old('phone')" />
+            <x-input name="phone" type="tel" inputmode="tel" :label="__('app.phone')" :value="old('phone')" />
             <x-input name="plate_number" :label="__('pos.plate_number')" :value="old('plate_number')"
                      placeholder="B 1234 XYZ"
                      pattern="[A-Za-z]{1,2}\s?[0-9]{1,4}\s?[A-Za-z]{0,3}"

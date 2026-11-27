@@ -51,7 +51,7 @@
                             <x-button type="submit" variant="danger" size="xs">{{ __('app.reject') }}</x-button>
                         </form>
                     @else
-                        <span class="text-xs text-slate-400">{{ $req->reviewer?->name ?? '-' }}</span>
+                        <span class="text-xs text-slate-500">{{ $req->reviewer?->name ?? '-' }}</span>
                     @endif
                 </td>
             </tr>

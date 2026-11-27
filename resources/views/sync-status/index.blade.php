@@ -38,14 +38,14 @@
                 <span class="text-xs text-slate-500 tabular-nums">{{ __('app.queue_status') }}: {{ $pendingJobsCount }}</span>
             </div>
 
-            <div class="flex items-center gap-2.5">
-                <form action="{{ route('sync-status.sync-now') }}" method="POST">
+            <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+                <form action="{{ route('sync-status.sync-now') }}" method="POST" class="w-full sm:w-auto">
                     @csrf
-                    <x-button type="submit" size="sm">{{ __('app.sync_now') }}</x-button>
+                    <x-button type="submit" size="sm" class="w-full sm:w-auto">{{ __('app.sync_now') }}</x-button>
                 </form>
-                <form action="{{ route('sync-status.rebuild') }}" method="POST">
+                <form action="{{ route('sync-status.rebuild') }}" method="POST" class="w-full sm:w-auto">
                     @csrf
-                    <x-button type="submit" variant="dark" size="sm">{{ __('app.rebuild_sheets') }}</x-button>
+                    <x-button type="submit" variant="dark" size="sm" class="w-full sm:w-auto">{{ __('app.rebuild_sheets') }}</x-button>
                 </form>
             </div>
         </div>

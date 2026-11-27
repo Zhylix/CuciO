@@ -61,21 +61,21 @@
                 <div class="flex items-center justify-between mb-2">
                     <label class="text-xs font-semibold uppercase tracking-wider text-slate-600">{{ __('inventory.recipe') }}</label>
                     <button type="button" @click="recipes.push({ inventory_item_id: '', quantity_used: 1 })"
-                            class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer">+ {{ __('app.add') }}</button>
+                            class="min-h-[44px] lg:min-h-0 px-2 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline cursor-pointer">+ {{ __('app.add') }}</button>
                 </div>
                 <div class="space-y-2">
                     <template x-for="(row, idx) in recipes" :key="idx">
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
                             <select :name="`recipes[${idx}][inventory_item_id]`" x-model="row.inventory_item_id"
-                                    class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
+                                    class="w-full sm:flex-1 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-3 py-2 sm:py-1.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
                                 <option value="">-- {{ __('inventory.item_name') }} --</option>
                                 @foreach($inventoryItems as $inv)
                                     <option value="{{ $inv->id }}">{{ $inv->name }} ({{ $inv->unit }})</option>
                                 @endforeach
                             </select>
-                            <input type="number" step="0.01" min="0" :name="`recipes[${idx}][quantity_used]`" x-model="row.quantity_used"
-                                   class="w-28 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
-                            <button type="button" @click="recipes.splice(idx, 1)" class="text-rose-600 hover:text-rose-700 px-2 cursor-pointer" aria-label="Remove">&times;</button>
+                            <input type="number" inputmode="decimal" step="0.01" min="0" :name="`recipes[${idx}][quantity_used]`" x-model="row.quantity_used"
+                                   class="flex-1 sm:flex-initial sm:w-28 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-3 py-2 sm:py-1.5 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
+                            <button type="button" @click="recipes.splice(idx, 1)" class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 active:bg-rose-100 cursor-pointer" aria-label="Remove">&times;</button>
                         </div>
                     </template>
                 </div>

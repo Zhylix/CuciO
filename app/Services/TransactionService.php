@@ -32,6 +32,19 @@ class TransactionService
 
     public function create(array $data, User $cashier): Transaction
     {
+        $idempotencyKey = isset($data['idempotency_key']) && is_string($data['idempotency_key']) && trim($data['idempotency_key']) !== ''
+            ? substr(trim($data['idempotency_key']), 0, 64)
+            : null;
+
+        if ($idempotencyKey !== null) {
+            $existing = Transaction::withTrashed()
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+            if ($existing) {
+                return $existing->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
+            }
+        }
+
         $washStatus = $data['wash_status'] ?? 'waiting';
         $isPaid = ($data['payment_status'] ?? 'unpaid') === 'paid';
         $allowUnpaidCompletion = (bool) ($data['allow_unpaid_completion'] ?? false);
@@ -52,7 +65,7 @@ class TransactionService
             $attempt++;
 
             try {
-                return DB::transaction(function () use ($data, $cashier, $washStatus, $isPaid, $allowUnpaidCompletion, $reason): Transaction {
+                return DB::transaction(function () use ($data, $cashier, $washStatus, $isPaid, $allowUnpaidCompletion, $reason, $idempotencyKey): Transaction {
                     $services = Service::whereIn('id', collect($data['items'])->pluck('service_id'))->get()->keyBy('id');
 
                     $subtotal = 0;
@@ -113,6 +126,7 @@ class TransactionService
 
                     $transaction = Transaction::create([
                         'invoice_number' => $this->generateInvoiceNumber(),
+                        'idempotency_key' => $idempotencyKey,
                         'customer_id' => $customerId,
                         'customer_name' => $data['customer_name'] ?? null,
                         'plate_number' => $normalizedPlate,
@@ -156,6 +170,15 @@ class TransactionService
                     return $transaction->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
                 });
             } catch (UniqueConstraintViolationException $e) {
+                if ($idempotencyKey !== null) {
+                    $existing = Transaction::withTrashed()
+                        ->where('idempotency_key', $idempotencyKey)
+                        ->first();
+                    if ($existing) {
+                        return $existing->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
+                    }
+                }
+
                 if ($attempt >= self::MAX_INVOICE_RETRY_ATTEMPTS) {
                     throw $e;
                 }

@@ -33,10 +33,11 @@
         <div class="flex-1 space-y-1.5">
             <input type="file"
                    name="{{ $name }}"
+                   aria-label="{{ $label ?? __('app.image') ?? 'Upload gambar' }}"
                    accept="image/jpeg,image/png,image/webp"
                    @change="onFileChange($event)"
-                   class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100">
-            <p class="text-xs text-slate-400">{{ __('app.image_hint') }}</p>
+                   class="block w-full min-h-[44px] lg:min-h-0 text-xs text-slate-600 file:mr-3 file:py-2.5 lg:file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100 cursor-pointer">
+            <p class="text-xs text-slate-500">{{ __('app.image_hint') }}</p>
 
             @if($currentUrl)
                 <label class="inline-flex items-center gap-1.5 text-xs text-rose-600 cursor-pointer pt-1">

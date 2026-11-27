@@ -13,7 +13,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <x-input name="name" :label="__('app.name')" :value="old('name', $user->name)" required />
                 <x-input name="email" type="email" :label="__('app.email')" :value="old('email', $user->email)" required />
-                <x-input name="phone" :label="__('app.phone')" :value="old('phone', $user->phone)" />
+                <x-input name="phone" type="tel" inputmode="tel" :label="__('app.phone')" :value="old('phone', $user->phone)" />
                 <x-select name="locale" :label="__('app.language')" required>
                     <option value="id" @selected(old('locale', $user->locale) === 'id')>{{ __('app.indonesian') }}</option>
                     <option value="en" @selected(old('locale', $user->locale) === 'en')>{{ __('app.english') }}</option>

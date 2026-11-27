@@ -15,6 +15,7 @@ class Transaction extends Model
 
     protected $fillable = [
         'invoice_number',
+        'idempotency_key',
         'customer_id',
         'customer_name',
         'plate_number',

@@ -53,11 +53,11 @@
                         </x-badge>
                     </td>
                     <td class="text-right space-x-2">
-                        <a href="{{ route('services.edit', $service) }}" class="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.edit') }}</a>
+                        <a href="{{ route('services.edit', $service) }}" class="min-h-[44px] lg:min-h-0 inline-flex items-center px-2 lg:px-0 text-xs font-medium text-brand-700 hover:text-brand-800 hover:underline">{{ __('app.edit') }}</a>
                         <form action="{{ route('services.destroy', $service) }}" method="POST" class="inline" data-confirm="{{ __('app.confirm_delete') }}">
                             @csrf
                             @method('DELETE')
-                            <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
+                            <button type="submit" class="min-h-[44px] lg:min-h-0 inline-flex items-center px-2 lg:px-0 text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                         </form>
                     </td>
                 </tr>

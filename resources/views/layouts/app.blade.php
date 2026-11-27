@@ -2,7 +2,8 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#0284c7">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', __('app.app_name')) — {{ __('app.app_name') }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,7 +12,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="bg-surface-muted text-slate-900 antialiased" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
-    <div class="min-h-screen flex">
+    <div class="min-h-dvh flex">
         <!-- Mobile Sidebar Backdrop -->
         <div x-show="sidebarOpen"
              x-cloak
@@ -25,10 +26,10 @@
                :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
             <div class="h-16 flex items-center justify-between px-5 border-b border-slate-800/80">
                 <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 font-bold text-lg tracking-tight text-white">
-                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 text-white text-sm font-extrabold shadow-xs">CO</span>
+                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white text-sm font-extrabold shadow-xs">CO</span>
                     <span>{{ __('app.app_name') }}</span>
                 </a>
-                <button type="button" @click="sidebarOpen = false" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer" aria-label="Close sidebar">
+                <button type="button" @click="sidebarOpen = false" class="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white active:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 transition cursor-pointer" aria-label="Close sidebar">
                     <x-icon name="x-mark" class="w-5 h-5" />
                 </button>
             </div>
@@ -159,7 +160,7 @@
                 @endcanany
             </nav>
 
-            <div class="p-4 border-t border-slate-800 text-xs text-slate-400 space-y-2">
+            <div class="p-4 border-t border-slate-800 text-xs text-slate-300 space-y-2">
                 <div>
                     <div class="font-semibold text-white truncate">{{ auth()->user()->name }}</div>
                     <div class="capitalize">{{ __('app.roles.' . (auth()->user()->getRoleNames()->first() ?? 'cashier')) }}</div>
@@ -174,21 +175,21 @@
 
         <!-- Main Content -->
         <div class="flex-1 flex flex-col min-w-0">
-            <header class="sticky top-0 z-20 h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-4 print:hidden">
-                <div class="flex items-center gap-3 min-w-0">
-                    <button type="button" @click="sidebarOpen = !sidebarOpen" class="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition cursor-pointer" aria-label="Toggle sidebar">
+            <header class="sticky top-0 z-20 min-h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+                <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+                    <button type="button" @click="sidebarOpen = !sidebarOpen" class="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition cursor-pointer shrink-0" aria-label="Toggle sidebar">
                         <x-icon name="bars-3" class="w-5 h-5" />
                     </button>
-                    <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">@yield('title', __('app.dashboard'))</h1>
+                    <h1 class="font-bold text-slate-900 tracking-tight truncate">@yield('title', __('app.dashboard'))</h1>
                 </div>
 
-                <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                     <button type="button"
                             @click="$dispatch('open-command-palette')"
-                            class="hidden md:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-xs text-slate-500 transition cursor-pointer">
-                        <x-icon name="magnifying-glass" class="w-3.5 h-3.5 text-slate-400" />
+                            class="hidden md:inline-flex items-center gap-2 min-h-[44px] lg:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-xs text-slate-600 transition cursor-pointer">
+                        <x-icon name="magnifying-glass" class="w-3.5 h-3.5 text-slate-500" />
                         <span>Cari...</span>
-                        <kbd class="px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-400 bg-white rounded border border-slate-200">Ctrl+K</kbd>
+                        <kbd class="px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-600 bg-white rounded border border-slate-200">Ctrl+K</kbd>
                     </button>
 
                     @can('pos.access')
@@ -204,23 +205,23 @@
                     <form action="{{ route('locale.update') }}" method="POST" class="flex items-center">
                         @csrf
                         <select name="locale" onchange="this.form.submit()" aria-label="{{ __('app.language') }}"
-                                class="text-xs rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 cursor-pointer">
-                            <option value="id" @selected(app()->getLocale() === 'id')>ID — {{ __('app.indonesian') }}</option>
-                            <option value="en" @selected(app()->getLocale() === 'en')>EN — {{ __('app.english') }}</option>
+                                class="min-h-[44px] lg:min-h-0 text-base sm:text-xs rounded-lg border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer max-w-[76px] sm:max-w-none">
+                            <option value="id" @selected(app()->getLocale() === 'id')>ID</option>
+                            <option value="en" @selected(app()->getLocale() === 'en')>EN</option>
                         </select>
                     </form>
 
                     <form action="{{ route('logout') }}" method="POST">
                         @csrf
-                        <button type="submit" class="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 transition cursor-pointer">
-                            <x-icon name="arrow-right-on-rectangle" class="w-4 h-4 hidden sm:block" />
-                            <span>{{ __('app.logout') }}</span>
+                        <button type="submit" class="min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 active:bg-rose-100 px-2.5 sm:px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition cursor-pointer" aria-label="{{ __('app.logout') }}">
+                            <x-icon name="arrow-right-on-rectangle" class="w-4 h-4" />
+                            <span class="hidden sm:inline">{{ __('app.logout') }}</span>
                         </button>
                     </form>
                 </div>
             </header>
 
-            <main class="flex-1 p-4 sm:p-6">
+            <main class="flex-1 px-4 pt-4 sm:px-6 sm:pt-6 safe-pb-nav">
                 <x-toast />
                 <x-confirm-dialog />
                 <x-command-palette />
@@ -237,7 +238,76 @@
 
                 @yield('content')
             </main>
+
+            <!-- Mobile Bottom Navigation (thumb-zone quick actions) -->
+            <nav aria-label="Mobile navigation" class="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 safe-bottom-bar print:hidden">
+                <div class="grid grid-flow-col auto-cols-fr">
+                    <a href="{{ route('dashboard') }}" @if(request()->routeIs('dashboard')) aria-current="page" @endif class="min-h-[56px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 {{ request()->routeIs('dashboard') ? 'text-brand-700 font-semibold' : 'text-slate-600' }}">
+                        <x-icon name="home" class="w-5 h-5" />
+                        <span class="truncate max-w-full">{{ __('nav.dashboard') }}</span>
+                    </a>
+                    @can('pos.access')
+                        <a href="{{ route('pos.index') }}" @if(request()->routeIs('pos.*')) aria-current="page" @endif class="min-h-[56px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 {{ request()->routeIs('pos.*') ? 'text-brand-700 font-semibold' : 'text-slate-600' }}">
+                            <x-icon name="cash-register" class="w-5 h-5" />
+                            <span class="truncate max-w-full">{{ __('nav.pos') }}</span>
+                        </a>
+                    @endcan
+                    @can('transactions.view')
+                        <a href="{{ route('transactions.index') }}" @if(request()->routeIs('transactions.*')) aria-current="page" @endif class="min-h-[56px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 {{ request()->routeIs('transactions.*') ? 'text-brand-700 font-semibold' : 'text-slate-600' }}">
+                            <x-icon name="receipt" class="w-5 h-5" />
+                            <span class="truncate max-w-full">{{ __('nav.transactions') }}</span>
+                        </a>
+                    @endcan
+                    @can('reports.view')
+                        <a href="{{ route('reports.index') }}" @if(request()->routeIs('reports.*')) aria-current="page" @endif class="min-h-[56px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 {{ request()->routeIs('reports.*') ? 'text-brand-700 font-semibold' : 'text-slate-600' }}">
+                            <x-icon name="chart-bar" class="w-5 h-5" />
+                            <span class="truncate max-w-full">{{ __('nav.reports') }}</span>
+                        </a>
+                    @endcan
+                </div>
+            </nav>
         </div>
     </div>
+    <script>
+        (function () {
+            function resetSubmitButtons() {
+                document.querySelectorAll('button[data-guarded-submit="1"]').forEach((btn) => {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-70', 'cursor-wait');
+                    btn.removeAttribute('aria-busy');
+                    btn.removeAttribute('data-guarded-submit');
+                });
+            }
+
+            window.addEventListener('pageshow', resetSubmitButtons);
+
+            document.addEventListener('submit', (e) => {
+                const form = e.target;
+                if (!form || (form.method || '').toLowerCase() === 'get') return;
+                if (form.hasAttribute('data-no-guard') || form.hasAttribute('data-ajax')) return;
+                if (form.dataset?.confirm && !form.dataset?.confirmed) return;
+
+                const btn = e.submitter || form.querySelector('button[type="submit"]:not([disabled])');
+                if (!btn) return;
+
+                setTimeout(() => {
+                    if (e.defaultPrevented) return;
+                    btn.disabled = true;
+                    btn.setAttribute('data-guarded-submit', '1');
+                    btn.classList.add('opacity-70', 'cursor-wait');
+                    btn.setAttribute('aria-busy', 'true');
+
+                    setTimeout(() => {
+                        if (btn.isConnected && btn.getAttribute('data-guarded-submit') === '1') {
+                            btn.disabled = false;
+                            btn.classList.remove('opacity-70', 'cursor-wait');
+                            btn.removeAttribute('aria-busy');
+                            btn.removeAttribute('data-guarded-submit');
+                        }
+                    }, 8000);
+                }, 0);
+            });
+        })();
+    </script>
 </body>
 </html>

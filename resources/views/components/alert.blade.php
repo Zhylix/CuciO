@@ -30,7 +30,7 @@
 <div x-data="{ open: true }"
      x-show="open"
      x-transition.opacity.duration.150ms
-     {{ $attributes->merge(['class' => 'rounded-xl border px-4 py-3 text-sm flex items-start gap-3 ' . ($styles[$variant] ?? $styles['info'])]) }}>
+     {{ $attributes->merge(['class' => 'rounded-xl border px-4 py-3 text-sm flex flex-wrap items-start gap-3 ' . ($styles[$variant] ?? $styles['info'])]) }}>
     <x-icon :name="$icons[$variant] ?? 'information-circle'" class="w-5 h-5 shrink-0 mt-0.5 {{ $iconColors[$variant] ?? $iconColors['info'] }}" />
 
     <div class="flex-1 min-w-0">

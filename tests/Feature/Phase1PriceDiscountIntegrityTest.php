@@ -273,4 +273,76 @@ class Phase1PriceDiscountIntegrityTest extends TestCase
             ],
         ])->assertSessionHasErrors('items');
     }
+
+    public function test_pos_idempotency_key_prevents_duplicate_transaction_on_double_submit(): void
+    {
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $service = Service::factory()->create(['price' => 45000, 'is_active' => true]);
+        $idemKey = '11111111-2222-3333-4444-555555555555';
+
+        $payload = [
+            '_idempotency_key' => $idemKey,
+            'plate_number' => 'B 7777 IDM',
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'items' => [
+                ['service_id' => $service->id, 'quantity' => 1],
+            ],
+        ];
+
+        $this->actingAs($cashier)->post(route('transactions.store'), $payload)
+            ->assertRedirect(route('pos.index'))
+            ->assertSessionHas('success');
+
+        // Second submit with same _idempotency_key (cache hit) redirects to existing transaction without creating duplicate
+        $existing = Transaction::where('plate_number', 'B 7777 IDM')->firstOrFail();
+        $this->actingAs($cashier)->post(route('transactions.store'), $payload)
+            ->assertRedirect(route('transactions.show', $existing))
+            ->assertSessionHas('info');
+
+        $this->assertSame(1, Transaction::where('plate_number', 'B 7777 IDM')->count());
+
+        // Simulated race / cache-miss: direct service call with same idempotency_key returns existing without duplicate
+        $serviceRes = app(\App\Services\TransactionService::class)->create([
+            'idempotency_key' => $idemKey,
+            'plate_number' => 'B 7777 IDM',
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'items' => [
+                ['service_id' => $service->id, 'quantity' => 1],
+            ],
+        ], $cashier);
+        $this->assertSame($existing->id, $serviceRes->id);
+        $this->assertSame(1, Transaction::where('plate_number', 'B 7777 IDM')->count());
+
+        // Failed transaction midway rolls back & allows retrying with the same _idempotency_key
+        $retryKey = '99999999-2222-3333-4444-555555555555';
+        $this->actingAs($cashier)->post(route('transactions.store'), [
+            '_idempotency_key' => $retryKey,
+            'plate_number' => 'B 8888 IDM',
+            'payment_status' => 'unpaid',
+            'wash_status' => 'completed', // triggers PaymentRequiredException for cashier
+            'payment_method' => 'cash',
+            'items' => [
+                ['service_id' => $service->id, 'quantity' => 1],
+            ],
+        ])->assertSessionHasErrors('payment_status');
+
+        $this->assertSame(0, Transaction::where('plate_number', 'B 8888 IDM')->count());
+
+        // Retry with same key after fixing payment_status succeeds cleanly
+        $this->actingAs($cashier)->post(route('transactions.store'), [
+            '_idempotency_key' => $retryKey,
+            'plate_number' => 'B 8888 IDM',
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'items' => [
+                ['service_id' => $service->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect(route('pos.index'));
+
+        $this->assertSame(1, Transaction::where('plate_number', 'B 8888 IDM')->count());
+    }
 }

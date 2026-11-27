@@ -63,6 +63,7 @@
     <x-card :title="__('pos.new_transaction')" class="xl:col-span-2">
         <form action="{{ route('transactions.store') }}" method="POST" class="space-y-5">
             @csrf
+            <input type="hidden" name="_idempotency_key" value="{{ $idempotencyKey ?? \Illuminate\Support\Str::uuid()->toString() }}">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <x-input
                     name="plate_number"
@@ -94,7 +95,7 @@
                         <p class="text-xs text-slate-500 mt-1.5">
                             {{ __('pos.no_customers_yet') }}
                             @can('customers.manage')
-                                <a href="{{ route('customers.index') }}" class="text-brand-600 hover:text-brand-700 hover:underline font-semibold">{{ __('pos.add_first_customer') }}</a>
+                                <a href="{{ route('customers.index') }}" class="text-brand-700 hover:text-brand-800 hover:underline font-semibold">{{ __('pos.add_first_customer') }}</a>
                             @endcan
                         </p>
                     @endif
@@ -104,8 +105,8 @@
                             <span>{{ __('pos.save_as_regular_customer') }}</span>
                         </label>
                         <div x-show="saveAsCustomer" x-cloak class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <x-input name="customer_name" :value="old('customer_name')" :placeholder="__('app.name')" class="py-1.5 text-xs" />
-                            <x-input name="customer_phone" :value="old('customer_phone')" :placeholder="__('app.phone')" class="py-1.5 text-xs" />
+                            <x-input name="customer_name" :value="old('customer_name')" :placeholder="__('app.name')" class="py-2 sm:py-1.5 text-base sm:text-xs" />
+                            <x-input name="customer_phone" type="tel" inputmode="tel" :value="old('customer_phone')" :placeholder="__('app.phone')" class="py-2 sm:py-1.5 text-base sm:text-xs" />
                         </div>
                     </div>
                 </div>
@@ -145,21 +146,21 @@
             <div class="space-y-2" x-show="Object.keys(selected).length > 0" x-cloak>
                 <template x-for="(item, index) in Object.values(selected)" :key="item.id">
                     <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/70 rounded-lg px-3 py-2 text-sm">
-                        <div class="font-medium text-slate-800 flex-1 min-w-[140px]">
+                        <div class="font-medium text-slate-800 w-full sm:w-auto sm:flex-1 sm:min-w-[140px]">
                             <span x-text="item.name"></span>
                             <span class="text-xs text-slate-500 ml-1 tabular-nums" x-text="formatIdr(priceFor(item.id))"></span>
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
                             <input type="hidden" :name="`items[${index}][service_id]`" :value="item.id">
                             <select :name="`items[${index}][washer_id]`" x-model="item.washer_id"
-                                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                                    class="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 sm:py-1.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
                                 <option value="">{{ __('pos.washer') }}</option>
                                 @foreach($washers as $washer)
                                     <option value="{{ $washer->id }}">{{ $washer->name }}</option>
                                 @endforeach
                             </select>
-                            <input type="number" min="1" max="50" x-model.number="item.qty" :name="`items[${index}][quantity]`"
-                                   class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                            <input type="number" inputmode="numeric" min="1" max="50" x-model.number="item.qty" :name="`items[${index}][quantity]`"
+                                   class="w-20 sm:w-16 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-2 py-2 sm:py-1.5 text-base sm:text-sm text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
                         </div>
                     </div>
                 </template>
@@ -206,12 +207,12 @@
                 />
             </div>
 
-            <div class="flex items-center justify-between gap-4 bg-slate-900 text-white rounded-xl p-4 shadow-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 text-white rounded-xl p-4 shadow-xs">
                 <div class="tabular-nums">
                     <div class="text-xs text-slate-400">{{ __('pos.subtotal') }}: <span x-text="formatIdr(subtotal())"></span></div>
                     <div class="text-xl font-bold tracking-tight mt-0.5">{{ __('pos.total') }}: <span x-text="formatIdr(total())"></span></div>
                 </div>
-                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="Object.keys(selected).length === 0" class="min-h-[44px]">
+                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="Object.keys(selected).length === 0" class="w-full sm:w-auto min-h-[48px]">
                     {{ __('app.submit') }}
                 </x-button>
             </div>
@@ -273,7 +274,7 @@
                 @endphp
                 <div class="rounded-xl border {{ $isCompletedUnpaid ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-white' }} p-3.5 space-y-2.5 transition">
                     <div class="flex items-center justify-between gap-2">
-                        <a href="{{ route('transactions.show', $tx) }}" class="font-bold font-mono text-sm text-brand-600 hover:text-brand-700 hover:underline">
+                        <a href="{{ route('transactions.show', $tx) }}" class="font-bold font-mono text-sm text-brand-700 hover:text-brand-800 hover:underline">
                             {{ $tx->plate_number }}
                         </a>
                         <div class="flex items-center gap-1.5">
@@ -302,7 +303,7 @@
                                 <form action="{{ route('transactions.pay', $tx) }}" method="POST">
                                     @csrf
                                     @method('PATCH')
-                                    <button type="submit" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer">
+                                    <button type="submit" class="min-h-[44px] sm:min-h-0 text-xs font-semibold px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition cursor-pointer">
                                         {{ __('pos.mark_paid') }}
                                     </button>
                                 </form>
@@ -346,9 +347,9 @@
         <div x-show="confirmModal.open"
              x-cloak
              x-transition.opacity.duration.150ms
-             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+             class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4"
              @keydown.escape.window="confirmModal.open = false">
-            <div class="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl" @click.outside="confirmModal.open = false">
+            <div class="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 sm:max-w-md w-full p-5 sm:p-6 space-y-4 shadow-xl max-h-[90dvh] overflow-y-auto safe-bottom-bar" @click.outside="confirmModal.open = false">
                 <div class="flex items-start justify-between gap-3">
                     <div>
                         <h3 class="text-base font-bold text-slate-900">{{ __('pos.unpaid_completion_modal_title') }}</h3>

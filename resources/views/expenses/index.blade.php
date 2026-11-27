@@ -67,9 +67,9 @@
                     </label>
                     <x-input name="paid_by" label="Paid By" :value="old('paid_by', auth()->user()->name)" />
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.receipt') }} (JPG/PNG/PDF, max 2MB)</label>
-                        <input type="file" name="receipt" accept=".jpg,.jpeg,.png,.webp,.pdf"
-                               class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer">
+                        <label for="expense_receipt" class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.receipt') }} (JPG/PNG/PDF, max 2MB)</label>
+                        <input id="expense_receipt" type="file" name="receipt" accept=".jpg,.jpeg,.png,.webp,.pdf"
+                               class="w-full min-h-[44px] lg:min-h-0 text-xs text-slate-600 file:mr-3 file:py-2.5 lg:file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer">
                     </div>
                     <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
                 </form>

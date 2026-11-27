@@ -5,13 +5,13 @@
 @section('content')
 <div class="space-y-6">
     <x-card>
-        <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
                 <h2 class="text-lg font-bold text-slate-900 tracking-tight">{{ $dataset['title'] }}</h2>
                 <p class="text-xs text-slate-500 mt-0.5">{{ __('reports.subtitle') }}</p>
             </div>
 
-            <form method="GET" class="flex flex-wrap items-end gap-3 print:hidden">
+            <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-end gap-3 w-full lg:w-auto print:hidden">
                 <x-select name="type" :label="__('reports.report_type')">
                     @foreach($reportTypes as $key => $label)
                         <option value="{{ $key }}" @selected($type === $key)>{{ $label }}</option>
@@ -30,12 +30,12 @@
                 <x-input type="date" name="start_date" :label="__('reports.start_date')" :value="$summary['start_date']" />
                 <x-input type="date" name="end_date" :label="__('reports.end_date')" :value="$summary['end_date']" />
 
-                <div class="flex flex-wrap items-center gap-2">
-                    <x-button type="submit" variant="dark">{{ __('reports.filter') }}</x-button>
-                    <x-button :href="route('reports.export-excel', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="success">
+                <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 sm:col-span-2 lg:col-span-1">
+                    <x-button type="submit" variant="dark" class="w-full sm:w-auto">{{ __('reports.filter') }}</x-button>
+                    <x-button :href="route('reports.export-excel', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="success" class="w-full sm:w-auto">
                         {{ __('reports.export_excel') }}
                     </x-button>
-                    <x-button :href="route('reports.export-pdf', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="danger">
+                    <x-button :href="route('reports.export-pdf', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="danger" class="w-full sm:w-auto">
                         {{ __('reports.export_pdf') }}
                     </x-button>
                 </div>

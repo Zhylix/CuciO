@@ -167,8 +167,8 @@ class Phase3ReportsUxFeaturesTest extends TestCase
                 'washer_id' => $pctWasher->id,
             ]))
             ->assertOk()
-            ->assertSee('<td class="py-2 pr-4">Andi Pct</td>', false)
-            ->assertDontSee('<td class="py-2 pr-4">Budi Fixed</td>', false);
+            ->assertSee('data-label="Nama Pencuci">Andi Pct</td>', false)
+            ->assertDontSee('data-label="Nama Pencuci">Budi Fixed</td>', false);
     }
 
     public function test_business_settings_owner_only_and_displayed_on_receipt(): void

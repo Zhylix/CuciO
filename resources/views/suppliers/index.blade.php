@@ -9,7 +9,7 @@
             @csrf
             <x-input name="name" :label="__('app.name')" :value="old('name')" required />
             <x-input name="contact_person" :label="__('inventory.contact_person')" :value="old('contact_person')" />
-            <x-input name="phone" :label="__('app.phone')" :value="old('phone')" />
+            <x-input name="phone" type="tel" inputmode="tel" :label="__('app.phone')" :value="old('phone')" />
             <x-input name="address" :label="__('inventory.address')" :value="old('address')" />
             <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
         </form>

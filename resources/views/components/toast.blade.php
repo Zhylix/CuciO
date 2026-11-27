@@ -16,7 +16,7 @@
         @if(session('info')) add('info', @js(session('info'))); @endif
     "
     x-on:toast.window="add($event.detail.variant || 'info', $event.detail.message)"
-    class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none print:hidden">
+    class="fixed bottom-20 lg:bottom-5 inset-x-4 sm:inset-x-auto sm:right-5 z-50 flex flex-col gap-2.5 sm:max-w-sm sm:w-full pointer-events-none print:hidden">
 
     <template x-for="toast in toasts" :key="toast.id">
         <div x-transition:enter="transition ease-out duration-200"

@@ -19,29 +19,29 @@
     @endif
 
     <x-card>
-        <form method="GET" class="flex flex-wrap gap-3 items-end">
+        <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 items-end">
             <x-input
                 name="search"
                 :label="__('app.search')"
                 :value="request('search')"
                 :placeholder="__('pos.invoice_number') . ' / ' . __('pos.plate_number')"
-                wrapperClass="min-w-[180px] flex-1 sm:flex-none"
+                wrapperClass="w-full lg:min-w-[180px] lg:w-auto"
             />
 
-            <x-select name="wash_status" :label="__('pos.wash_status')" wrapperClass="min-w-[140px]">
+            <x-select name="wash_status" :label="__('pos.wash_status')" wrapperClass="w-full lg:min-w-[140px] lg:w-auto">
                 <option value="">{{ __('app.all') }}</option>
                 @foreach(['waiting', 'washing', 'ready', 'completed'] as $status)
                     <option value="{{ $status }}" @selected(request('wash_status') === $status)>{{ __('pos.wash_statuses.' . $status) }}</option>
                 @endforeach
             </x-select>
 
-            <x-select name="payment_status" :label="__('pos.payment_status')" wrapperClass="min-w-[130px]">
+            <x-select name="payment_status" :label="__('pos.payment_status')" wrapperClass="w-full lg:min-w-[130px] lg:w-auto">
                 <option value="">{{ __('app.all') }}</option>
                 <option value="paid" @selected(request('payment_status') === 'paid')>{{ __('pos.payment_statuses.paid') }}</option>
                 <option value="unpaid" @selected(request('payment_status') === 'unpaid')>{{ __('pos.payment_statuses.unpaid') }}</option>
             </x-select>
 
-            <x-select name="payment_method" :label="__('pos.payment_method')" wrapperClass="min-w-[130px]">
+            <x-select name="payment_method" :label="__('pos.payment_method')" wrapperClass="w-full lg:min-w-[130px] lg:w-auto">
                 <option value="">{{ __('app.all') }}</option>
                 @foreach(['cash', 'qris', 'transfer', 'debit'] as $method)
                     <option value="{{ $method }}" @selected(request('payment_method') === $method)>{{ __('pos.payment_methods.' . $method) }}</option>
@@ -51,10 +51,10 @@
             <x-input type="date" name="date_from" :label="__('app.date') . ' (From)'" :value="request('date_from')" />
             <x-input type="date" name="date_to" :label="__('app.date') . ' (To)'" :value="request('date_to')" />
 
-            <div class="flex items-center gap-2">
-                <x-button type="submit" variant="dark" size="md">{{ __('app.filter') }}</x-button>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:col-span-2 lg:col-span-1">
+                <x-button type="submit" variant="dark" size="md" class="w-full sm:w-auto">{{ __('app.filter') }}</x-button>
                 @if(request()->anyFilled(['search', 'wash_status', 'payment_status', 'payment_method', 'date_from', 'date_to']))
-                    <x-button :href="route('transactions.index')" variant="secondary" size="md">{{ __('app.reset') }}</x-button>
+                    <x-button :href="route('transactions.index')" variant="secondary" size="md" class="w-full sm:w-auto">{{ __('app.reset') }}</x-button>
                 @endif
             </div>
         </form>
@@ -85,7 +85,7 @@
                 @endphp
                 <tr>
                     <td class="font-medium font-mono text-xs">
-                        <a href="{{ route('transactions.show', $tx) }}" class="text-brand-600 hover:text-brand-700 hover:underline">{{ $tx->invoice_number }}</a>
+                        <a href="{{ route('transactions.show', $tx) }}" class="text-brand-700 hover:text-brand-800 hover:underline">{{ $tx->invoice_number }}</a>
                     </td>
                     <td class="text-slate-500 tabular-nums whitespace-nowrap">@wib($tx->transaction_at, 'Y-m-d H:i')</td>
                     <td class="font-semibold font-mono text-slate-900">{{ $tx->plate_number }}</td>
@@ -108,7 +108,7 @@
                                 @csrf
                                 @method('DELETE')
                                 <input type="hidden" name="reason" value="">
-                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">Void</button>
+                                <button type="submit" class="min-h-[44px] lg:min-h-0 px-2.5 lg:px-0 inline-flex items-center text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">Void</button>
                             </form>
                         @endcan
                     </td>

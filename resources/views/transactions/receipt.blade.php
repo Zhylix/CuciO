@@ -6,6 +6,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $transaction->invoice_number }} — Receipt</title>
     @vite(['resources/css/app.css'])
 </head>
@@ -70,7 +71,7 @@
         </div>
 
         <div class="pt-3 text-center print:hidden">
-            <button onclick="window.print()" class="px-4 py-2 rounded bg-slate-900 text-white font-sans text-xs">
+            <button type="button" onclick="window.print()" class="min-h-[44px] px-4 py-2 rounded-lg bg-slate-900 text-white font-sans text-xs font-semibold cursor-pointer">
                 Print Receipt
             </button>
         </div>

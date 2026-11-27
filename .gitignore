@@ -20,6 +20,7 @@
 /public/storage
 /storage/*.key
 /storage/app/google/*.json
+/storage/mobile-qa
 /storage/pail
 /vendor
 _ide_helper.php

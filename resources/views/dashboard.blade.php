@@ -16,7 +16,7 @@
                 :value="\App\Support\Currency::idr($card['data']['revenue'])"
                 icon="banknotes"
                 :accent="$card['accent']">
-                <div class="flex items-center justify-between tabular-nums">
+                <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
                     <span class="text-rose-600 font-medium">{{ $card['label_exp'] }}: {{ \App\Support\Currency::idr($card['data']['expenses']) }}</span>
                     <x-badge :variant="$card['data']['profit'] >= 0 ? 'success' : 'danger'" size="sm">
                         {{ $card['label_prof'] }}: {{ \App\Support\Currency::idr($card['data']['profit']) }}
@@ -75,7 +75,7 @@
         <x-card :title="__('app.low_stock_alerts')">
             @can('inventory.view')
                 <x-slot:actions>
-                    <a href="{{ route('inventory-items.index') }}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.view_all') }}</a>
+                    <a href="{{ route('inventory-items.index') }}" class="min-h-[44px] lg:min-h-0 inline-flex items-center px-2 lg:px-0 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline">{{ __('app.view_all') }}</a>
                 </x-slot:actions>
             @endcan
 
@@ -105,7 +105,7 @@
         @can('services.manage')
             <x-card :title="__('app.pending_price_requests')">
                 <x-slot:actions>
-                    <a href="{{ route('price-requests.index') }}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.view_all') }}</a>
+                    <a href="{{ route('price-requests.index') }}" class="min-h-[44px] lg:min-h-0 inline-flex items-center px-2 lg:px-0 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline">{{ __('app.view_all') }}</a>
                 </x-slot:actions>
 
                 @if($pendingPriceRequests->isEmpty())
@@ -119,7 +119,7 @@
                                     <div class="text-xs text-slate-500">{{ $req->requester?->name }}</div>
                                 </div>
                                 <div class="text-right tabular-nums shrink-0">
-                                    <div class="text-xs text-slate-400 line-through">{{ \App\Support\Currency::idr($req->current_price) }}</div>
+                                    <div class="text-xs text-slate-500 line-through">{{ \App\Support\Currency::idr($req->current_price) }}</div>
                                     <div class="font-semibold text-amber-600">{{ \App\Support\Currency::idr($req->proposed_price) }}</div>
                                 </div>
                             </li>

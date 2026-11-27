@@ -8,7 +8,7 @@
         <form action="{{ route('washers.store') }}" method="POST" class="space-y-3">
             @csrf
             <x-input name="name" :label="__('app.name')" :value="old('name')" required />
-            <x-input name="phone" :label="__('app.phone')" :value="old('phone')" />
+            <x-input name="phone" type="tel" inputmode="tel" :label="__('app.phone')" :value="old('phone')" />
             <div x-data="{
                     type: '{{ old('commission_type', 'percentage') }}',
                     raw: '{{ old('commission_value', 15) }}',
@@ -25,16 +25,16 @@
                  x-init="syncDisplay()">
                 <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.commission') }}</label>
                 <div class="flex gap-2">
-                    <select name="commission_type" x-model="type" @change="syncDisplay()"
-                            class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
+                    <select name="commission_type" x-model="type" @change="syncDisplay()" aria-label="{{ __('pos.commission') }}"
+                            class="min-h-[44px] lg:min-h-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
                         <option value="percentage">%</option>
                         <option value="fixed">Rp</option>
                     </select>
                     <input type="hidden" name="commission_value" :value="raw">
-                    <input type="text" inputmode="numeric" :value="display" @input="onInput($event)"
+                    <input type="text" inputmode="numeric" :value="display" @input="onInput($event)" aria-label="{{ __('pos.commission') }}"
                            :placeholder="type === 'fixed' ? 'Rp 0' : '15'"
                            required
-                           class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
+                           class="flex-1 min-h-[44px] lg:min-h-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
                 </div>
             </div>
             <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
@@ -65,7 +65,7 @@
                             <form action="{{ route('washers.destroy', $washer) }}" method="POST" data-confirm="{{ __('app.confirm_delete') }}">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
+                                <button type="submit" class="min-h-[44px] lg:min-h-0 px-2 lg:px-0 inline-flex items-center text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                             </form>
                         </td>
                     </tr>

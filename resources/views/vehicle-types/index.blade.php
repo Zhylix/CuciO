@@ -34,7 +34,7 @@
                             <form action="{{ route('vehicle-types.destroy', $vt) }}" method="POST" data-confirm="{{ __('app.confirm_delete') }}">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
+                                <button type="submit" class="min-h-[44px] lg:min-h-0 px-2 lg:px-0 inline-flex items-center text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                             </form>
                         </td>
                     </tr>

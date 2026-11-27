@@ -13,7 +13,9 @@ use App\Services\TransactionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class TransactionController extends Controller
@@ -60,7 +62,9 @@ class TransactionController extends Controller
             ->orderBy('transaction_at')
             ->get();
 
-        return view('pos.index', compact('vehicleTypes', 'services', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue'));
+        $idempotencyKey = Str::uuid()->toString();
+
+        return view('pos.index', compact('vehicleTypes', 'services', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue', 'idempotencyKey'));
     }
 
     public function index(Request $request): View
@@ -102,9 +106,34 @@ class TransactionController extends Controller
     {
         Gate::authorize('create', Transaction::class);
 
+        $idemKey = $request->input('_idempotency_key');
+        $cleanIdemKey = (is_string($idemKey) && trim($idemKey) !== '') ? substr(trim($idemKey), 0, 64) : null;
+        $cacheKey = $cleanIdemKey !== null
+            ? 'pos_idem:' . $request->user()->id . ':' . $cleanIdemKey
+            : null;
+
+        if ($cacheKey !== null && ! Cache::add($cacheKey, true, now()->addMinutes(10))) {
+            $existing = \App\Models\Transaction::where('idempotency_key', $cleanIdemKey)->first();
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Transaksi sudah diproses.', 'transaction_id' => $existing?->id], 200);
+            }
+
+            return ($existing
+                ? redirect()->route('transactions.show', $existing)
+                : redirect()->route('pos.index'))
+                ->with('info', 'Transaksi sudah diproses (mencegah duplikasi).');
+        }
+
         try {
-            $transaction = $this->transactionService->create($request->validated(), $request->user());
+            $payload = $request->validated();
+            if ($cleanIdemKey !== null) {
+                $payload['idempotency_key'] = $cleanIdemKey;
+            }
+            $transaction = $this->transactionService->create($payload, $request->user());
         } catch (PaymentRequiredException $e) {
+            if ($cacheKey !== null) {
+                Cache::forget($cacheKey);
+            }
             if ($request->expectsJson()) {
                 return response()->json([
                     'code' => 'payment_required',
@@ -113,6 +142,11 @@ class TransactionController extends Controller
             }
 
             return back()->withInput()->withErrors(['payment_status' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            if ($cacheKey !== null) {
+                Cache::forget($cacheKey);
+            }
+            throw $e;
         }
 
         return redirect()

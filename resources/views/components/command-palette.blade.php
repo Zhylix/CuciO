@@ -116,7 +116,7 @@
                        class="flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors"
                        :class="idx === activeIndex ? 'bg-brand-50 text-brand-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'">
                         <span x-text="item.label"></span>
-                        <span class="text-[11px] text-slate-400" x-text="item.group"></span>
+                        <span class="text-[11px] text-slate-500" x-text="item.group"></span>
                     </a>
                 </li>
             </template>

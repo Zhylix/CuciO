@@ -36,13 +36,13 @@
                     </td>
                     <td class="text-right space-x-2">
                         @can('update', $staff)
-                            <a href="{{ route('users.edit', $staff) }}" class="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.edit') }}</a>
+                            <a href="{{ route('users.edit', $staff) }}" class="text-xs font-medium text-brand-700 hover:text-brand-800 hover:underline">{{ __('app.edit') }}</a>
                         @endcan
                         @can('delete', $staff)
                             <form action="{{ route('users.destroy', $staff) }}" method="POST" class="inline" data-confirm="{{ __('app.confirm_delete') }}">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
+                                <button type="submit" class="min-h-[44px] lg:min-h-0 px-2 lg:px-0 inline-flex items-center text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                             </form>
                         @endcan
                     </td>

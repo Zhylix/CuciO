@@ -11,7 +11,7 @@
 @php
     $resolvedError = $error ?? ($name ? $errors->first($name) : null);
     $inputId = $attributes->get('id') ?? $name;
-    $baseClass = 'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2';
+    $baseClass = 'w-full min-h-[44px] lg:min-h-0 rounded-lg border bg-white px-3 py-2.5 lg:py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2';
     $stateClass = $resolvedError
         ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20'
         : 'border-slate-300 focus:border-brand-500 focus:ring-brand-500/20';
