@@ -1,3 +1,7 @@
+@php
+    $businessSetting = \App\Models\BusinessSetting::current();
+    $businessName = filled($businessSetting->business_name) ? $businessSetting->business_name : __('app.app_name');
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -5,7 +9,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#0284c7">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', __('app.app_name')) — {{ __('app.app_name') }}</title>
+    <title>@yield('title', $businessName) — {{ $businessName }}</title>
+    @if($businessSetting->logo_url)
+        <link rel="icon" href="{{ $businessSetting->logo_url }}">
+    @endif
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -39,10 +46,14 @@
                :data-sidebar-open="sidebarOpen ? 'true' : 'false'"
                class="fixed inset-y-0 left-0 z-30 w-64 bg-slate-900 text-slate-100 -translate-x-full transform lg:translate-x-0 lg:static lg:inset-0 flex flex-col print:hidden"
                :class="[sidebarOpen ? 'translate-x-0' : '-translate-x-full', sidebarReady ? 'transition-transform duration-200 lg:transition-none' : '']">
-            <div class="h-16 flex items-center justify-between px-5 border-b border-slate-800/80">
-                <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 font-bold text-lg tracking-tight text-white">
-                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white text-sm font-extrabold shadow-xs">CO</span>
-                    <span>{{ __('app.app_name') }}</span>
+            <div class="h-16 flex items-center justify-between gap-2 px-5 border-b border-slate-800/80">
+                <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 min-w-0 font-bold text-lg tracking-tight text-white">
+                    @if($businessSetting->logo_url)
+                        <img src="{{ $businessSetting->logo_url }}" alt="{{ $businessName }}" class="h-8 w-8 rounded-lg object-contain bg-white/10 shrink-0">
+                    @else
+                        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white text-sm font-extrabold shadow-xs">CO</span>
+                    @endif
+                    <span class="truncate">{{ $businessName }}</span>
                 </a>
                 <button type="button" @click="sidebarOpen = false" class="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white active:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 transition cursor-pointer" aria-label="Close sidebar">
                     <x-icon name="x-mark" class="w-5 h-5" />

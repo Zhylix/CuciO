@@ -1,10 +1,17 @@
+@php
+    $business = \App\Models\BusinessSetting::current();
+    $businessName = filled($business->business_name) ? $business->business_name : __('app.app_name');
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#0284c7">
-    <title>{{ __('app.login') }} — {{ __('app.app_name') }}</title>
+    <title>{{ __('app.login') }} — {{ $businessName }}</title>
+    @if($business->logo_url)
+        <link rel="icon" href="{{ $business->logo_url }}">
+    @endif
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -14,9 +21,13 @@
     <div class="w-full max-w-md bg-surface rounded-2xl shadow-sm border border-slate-200/80 p-5 sm:p-8">
         <div class="flex items-center justify-between mb-6">
             <div class="flex items-center gap-3">
-                <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-white text-sm font-extrabold shadow-xs">CO</span>
+                @if($business->logo_url)
+                    <img src="{{ $business->logo_url }}" alt="{{ $businessName }}" class="h-10 w-10 rounded-xl object-contain shrink-0">
+                @else
+                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-white text-sm font-extrabold shadow-xs">CO</span>
+                @endif
                 <div>
-                    <h1 class="text-lg font-bold text-slate-900 tracking-tight">{{ __('app.app_name') }}</h1>
+                    <h1 class="text-lg font-bold text-slate-900 tracking-tight">{{ $businessName }}</h1>
                     <p class="text-xs text-slate-500">{{ __('app.internal_only') }}</p>
                 </div>
             </div>

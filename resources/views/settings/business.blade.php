@@ -5,9 +5,11 @@
 @section('content')
 <div class="max-w-2xl">
     <x-card :title="__('app.business_settings')" :subtitle="__('app.business_settings_hint')">
-        <form action="{{ route('business-settings.update') }}" method="POST" class="space-y-4">
+        <form action="{{ route('business-settings.update') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
             @csrf
             @method('PUT')
+
+            <x-image-upload name="logo" :current-url="$setting->logo_url" :label="__('app.website_logo')" />
 
             <x-input name="business_name" :label="__('app.business_name')"
                      :value="old('business_name', $setting->business_name)"

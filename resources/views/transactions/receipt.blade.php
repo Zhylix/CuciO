@@ -13,6 +13,9 @@
 <body class="bg-white text-slate-900 p-6">
     <div class="max-w-xs mx-auto font-mono text-xs space-y-3">
         <div class="text-center border-b border-dashed border-slate-400 pb-3 space-y-0.5">
+            @if($business->logo_url)
+                <img src="{{ $business->logo_url }}" alt="{{ $businessName }}" class="h-12 w-auto mx-auto mb-1.5 object-contain">
+            @endif
             <div class="text-base font-bold">{{ $businessName }}</div>
             @if(filled($business->tagline))
                 <div class="text-[11px] text-slate-600">{{ $business->tagline }}</div>

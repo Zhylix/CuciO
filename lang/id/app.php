@@ -161,6 +161,7 @@ return [
     // Business Settings (Receipt)
     'business_settings' => 'Pengaturan Bisnis',
     'business_settings_hint' => 'Informasi ini akan ditampilkan pada struk transaksi yang dicetak.',
+    'website_logo' => 'Logo Website',
     'business_name' => 'Nama Usaha',
     'business_tagline' => 'Tagline / Slogan',
     'business_address' => 'Alamat Usaha',

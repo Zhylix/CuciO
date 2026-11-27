@@ -161,6 +161,7 @@ return [
     // Business Settings (Receipt)
     'business_settings' => 'Business Settings',
     'business_settings_hint' => 'This information will appear on printed transaction receipts.',
+    'website_logo' => 'Website Logo',
     'business_name' => 'Business Name',
     'business_tagline' => 'Tagline',
     'business_address' => 'Business Address',

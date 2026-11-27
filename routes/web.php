@@ -101,6 +101,7 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/settings/business', [BusinessSettingController::class, 'edit'])->name('business-settings.edit');
     Route::put('/settings/business', [BusinessSettingController::class, 'update'])->name('business-settings.update');
+    Route::delete('/settings/business/logo', [BusinessSettingController::class, 'destroyLogo'])->name('business-settings.logo.destroy');
 
     if (app()->isLocal()) {
         Route::view('/design-system', 'design-system')->name('design-system');
