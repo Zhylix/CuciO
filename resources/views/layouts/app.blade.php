@@ -10,8 +10,21 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <style>
+        @media (max-width: 1023.98px) {
+            [data-sidebar-drawer] {
+                position: fixed;
+                inset-block: 0;
+                left: 0;
+                translate: -100% 0;
+            }
+            [data-sidebar-drawer][data-sidebar-open="true"] {
+                translate: 0 0;
+            }
+        }
+    </style>
 </head>
-<body class="bg-surface-muted text-slate-900 antialiased" x-data="{ sidebarOpen: false }" @keydown.escape.window="sidebarOpen = false">
+<body class="bg-surface-muted text-slate-900 antialiased" x-data="{ sidebarOpen: false, sidebarReady: false }" x-init="$nextTick(() => sidebarReady = true)" @keydown.escape.window="sidebarOpen = false">
     <div class="min-h-dvh flex">
         <!-- Mobile Sidebar Backdrop -->
         <div x-show="sidebarOpen"
@@ -22,8 +35,10 @@
              aria-hidden="true"></div>
 
         <!-- Sidebar -->
-        <aside class="fixed inset-y-0 left-0 z-30 w-64 bg-slate-900 text-slate-100 transform transition-transform duration-200 lg:translate-x-0 lg:static lg:inset-0 flex flex-col print:hidden"
-               :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
+        <aside data-sidebar-drawer
+               :data-sidebar-open="sidebarOpen ? 'true' : 'false'"
+               class="fixed inset-y-0 left-0 z-30 w-64 bg-slate-900 text-slate-100 -translate-x-full transform lg:translate-x-0 lg:static lg:inset-0 flex flex-col print:hidden"
+               :class="[sidebarOpen ? 'translate-x-0' : '-translate-x-full', sidebarReady ? 'transition-transform duration-200 lg:transition-none' : '']">
             <div class="h-16 flex items-center justify-between px-5 border-b border-slate-800/80">
                 <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 font-bold text-lg tracking-tight text-white">
                     <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white text-sm font-extrabold shadow-xs">CO</span>
