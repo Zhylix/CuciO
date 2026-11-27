@@ -25,7 +25,7 @@ class StoreInventoryPurchaseRequest extends FormRequest
             'purchase_date' => ['required', 'date'],
             'inventory_item_id' => ['required', 'exists:inventory_items,id'],
             'quantity' => ['required', 'numeric', 'gt:0'],
-            'unit_cost' => ['required', 'integer', 'min:0'],
+            'unit_cost' => ['required', 'integer', 'min:1'],
             'supplier_id' => ['nullable', 'exists:suppliers,id'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];

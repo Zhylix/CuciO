@@ -4,61 +4,52 @@
 
 @section('content')
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.create') }}</h2>
+    <x-card :title="__('app.create')">
         <form action="{{ route('suppliers.store') }}" method="POST" class="space-y-3">
             @csrf
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.name') }} *</label>
-                <input type="text" name="name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('inventory.contact_person') }}</label>
-                <input type="text" name="contact_person" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.phone') }}</label>
-                <input type="text" name="phone" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('inventory.address') }}</label>
-                <input type="text" name="address" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 text-white text-sm font-medium">{{ __('app.save') }}</button>
+            <x-input name="name" :label="__('app.name')" :value="old('name')" required />
+            <x-input name="contact_person" :label="__('inventory.contact_person')" :value="old('contact_person')" />
+            <x-input name="phone" :label="__('app.phone')" :value="old('phone')" />
+            <x-input name="address" :label="__('inventory.address')" :value="old('address')" />
+            <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
         </form>
-    </div>
+    </x-card>
 
-    <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table class="w-full text-sm text-left">
-            <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+    <div class="lg:col-span-2">
+        <x-table>
+            <thead>
                 <tr>
-                    <th class="px-4 py-3">{{ __('app.name') }}</th>
-                    <th class="px-4 py-3">{{ __('inventory.contact_person') }}</th>
-                    <th class="px-4 py-3">{{ __('app.phone') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('app.actions') }}</th>
+                    <th>{{ __('app.name') }}</th>
+                    <th>{{ __('inventory.contact_person') }}</th>
+                    <th>{{ __('app.phone') }}</th>
+                    <th class="text-right">{{ __('app.actions') }}</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($suppliers as $supplier)
                     <tr>
-                        <td class="px-4 py-3 font-medium">{{ $supplier->name }}</td>
-                        <td class="px-4 py-3">{{ $supplier->contact_person ?? '-' }}</td>
-                        <td class="px-4 py-3">{{ $supplier->phone ?? '-' }}</td>
-                        <td class="px-4 py-3 text-right">
+                        <td class="font-medium text-slate-900">{{ $supplier->name }}</td>
+                        <td>{{ $supplier->contact_person ?? '-' }}</td>
+                        <td class="tabular-nums">{{ $supplier->phone ?? '-' }}</td>
+                        <td class="text-right">
                             @if(auth()->user()->hasAnyRole(['owner', 'manager']))
-                                <form action="{{ route('suppliers.destroy', $supplier) }}" method="POST" onsubmit="return confirm('{{ __('app.confirm_delete') }}')">
+                                <form action="{{ route('suppliers.destroy', $supplier) }}" method="POST" data-confirm="{{ __('app.confirm_delete') }}">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="text-xs text-rose-600 hover:underline">{{ __('app.delete') }}</button>
+                                    <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                                 </form>
                             @endif
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
+                    <tr>
+                        <td colspan="4">
+                            <x-empty-state icon="building-storefront" :title="__('app.no_data')" />
+                        </td>
+                    </tr>
                 @endforelse
             </tbody>
-        </table>
+        </x-table>
     </div>
 </div>
 @endsection

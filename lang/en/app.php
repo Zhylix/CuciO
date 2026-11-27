@@ -61,6 +61,10 @@ return [
     'date' => 'Date',
     'amount' => 'Amount',
     'description' => 'Description',
+    'image' => 'Image',
+    'upload_image' => 'Upload Image',
+    'remove_image' => 'Remove Image',
+    'image_hint' => 'Format: JPG, PNG, WEBP. Max 2MB.',
     'created_at' => 'Created At',
     'updated_at' => 'Updated At',
     'role' => 'Role',
@@ -101,6 +105,9 @@ return [
     'pending_price_requests' => 'Pending Price Approvals',
     'recent_transactions' => 'Recent Transactions',
     'view_all' => 'View All',
+    'unpaid_completed_title' => 'Completed but Unpaid (Receivables)',
+    'unpaid_completed_count' => ':count transactions',
+    'unpaid_completed_hint' => 'These transactions are excluded from revenue reports until marked as paid.',
 
     // Price Requests
     'current_price' => 'Current Price',
@@ -132,4 +139,40 @@ return [
     'rows_affected' => 'Rows Affected',
     'error_message' => 'Error Message',
     'queue_status' => 'Queue Status',
+
+    // Expense Categories Empty State
+    'no_expense_categories' => 'No active expense categories found. Please add a category before recording expenses.',
+    'add_expense_category' => 'Add Category',
+
+    // Profile & Password
+    'my_profile' => 'My Profile',
+    'profile_info' => 'Profile Information',
+    'profile_updated' => 'Profile updated successfully.',
+    'change_password' => 'Change Password',
+    'current_password' => 'Current Password',
+    'new_password' => 'New Password',
+    'confirm_new_password' => 'Confirm New Password',
+    'email_change_password_hint' => 'Required if you change your email address.',
+    'password_updated' => 'Password updated successfully and other sessions have been logged out.',
+    'password_must_differ' => 'The new password must be different from your current password.',
+    'two_factor_security' => '2FA Security',
+    'two_factor_manage' => 'Manage 2FA Settings',
+
+    // Business Settings (Receipt)
+    'business_settings' => 'Business Settings',
+    'business_settings_hint' => 'This information will appear on printed transaction receipts.',
+    'business_name' => 'Business Name',
+    'business_tagline' => 'Tagline',
+    'business_address' => 'Business Address',
+    'receipt_footer' => 'Receipt Footer',
+
+    // Google Sheets Sync Notifications
+    'sheets_not_configured_title' => 'Google Sheets Not Configured',
+    'sheets_not_configured_banner' => 'Google Sheets sync is not configured yet. Please set the required credentials in .env before running sync.',
+    'sheets_not_configured_short' => 'Google Sheets credentials are not configured.',
+    'sheets_required_env' => 'Required .env variables',
+    'sheets_last_status' => 'Last Sync Status',
+
+    // Dashboard Chart
+    'chart_y_axis_label' => 'Revenue (Rp)',
 ];

@@ -1,5 +1,9 @@
+@php
+    $business = \App\Models\BusinessSetting::current();
+    $businessName = filled($business->business_name) ? $business->business_name : __('app.app_name');
+@endphp
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <title>{{ $transaction->invoice_number }} — Receipt</title>
@@ -7,10 +11,19 @@
 </head>
 <body class="bg-white text-slate-900 p-6">
     <div class="max-w-xs mx-auto font-mono text-xs space-y-3">
-        <div class="text-center border-b border-dashed border-slate-400 pb-3">
-            <div class="text-base font-bold">CuciO</div>
-            <div>{{ $transaction->invoice_number }}</div>
-            <div>{{ $transaction->transaction_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i') }} WIB</div>
+        <div class="text-center border-b border-dashed border-slate-400 pb-3 space-y-0.5">
+            <div class="text-base font-bold">{{ $businessName }}</div>
+            @if(filled($business->tagline))
+                <div class="text-[11px] text-slate-600">{{ $business->tagline }}</div>
+            @endif
+            @if(filled($business->address))
+                <div class="text-[11px] text-slate-600">{{ $business->address }}</div>
+            @endif
+            @if(filled($business->phone))
+                <div class="text-[11px] text-slate-600">{{ $business->phone }}</div>
+            @endif
+            <div class="pt-1">{{ $transaction->invoice_number }}</div>
+            <div>@wib($transaction->transaction_at, 'Y-m-d H:i') WIB</div>
         </div>
 
         <div class="space-y-1 border-b border-dashed border-slate-400 pb-3">
@@ -53,7 +66,7 @@
         </div>
 
         <div class="text-center text-[11px] text-slate-500 pt-2 border-t border-dashed border-slate-300">
-            Thank you for visiting!
+            {{ filled($business->receipt_footer) ? $business->receipt_footer : __('pos.receipt_default_footer') }}
         </div>
 
         <div class="pt-3 text-center print:hidden">

@@ -4,60 +4,61 @@
 
 @section('content')
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.create') }}</h2>
+    <x-card :title="__('app.create')">
         <form action="{{ route('inventory-usages.store') }}" method="POST" class="space-y-3">
             @csrf
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.date') }} *</label>
-                <input type="date" name="usage_date" value="{{ now()->toDateString() }}" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('inventory.item_name') }} *</label>
-                <select name="inventory_item_id" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                    @foreach($items as $item)
-                        <option value="{{ $item->id }}">{{ $item->name }} ({{ $item->current_stock }} {{ $item->unit }})</option>
-                    @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('pos.quantity') }} *</label>
-                <input type="number" step="0.01" min="0.01" name="quantity" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.notes') }}</label>
-                <input type="text" name="notes" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 text-white text-sm font-medium">{{ __('app.save') }}</button>
-        </form>
-    </div>
+            <x-input name="usage_date" type="date" :label="__('app.date')" :value="old('usage_date', now()->toDateString())" required />
 
-    <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table class="w-full text-sm text-left">
-            <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+            <x-select name="inventory_item_id" :label="__('inventory.item_name')" required>
+                @foreach($items as $item)
+                    <option value="{{ $item->id }}">{{ $item->name }} ({{ $item->current_stock }} {{ $item->unit }})</option>
+                @endforeach
+            </x-select>
+
+            <x-input name="quantity" type="number" step="0.01" min="0.01" :label="__('pos.quantity')" class="tabular-nums" required />
+            <x-input name="notes" :label="__('app.notes')" :value="old('notes')" />
+
+            <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
+        </form>
+    </x-card>
+
+    <div class="lg:col-span-2">
+        <x-table>
+            <thead>
                 <tr>
-                    <th class="px-4 py-3">{{ __('app.date') }}</th>
-                    <th class="px-4 py-3">{{ __('inventory.item_name') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('pos.quantity') }}</th>
-                    <th class="px-4 py-3">{{ __('app.notes') }}</th>
-                    <th class="px-4 py-3">{{ __('app.users') }}</th>
+                    <th>{{ __('app.date') }}</th>
+                    <th>{{ __('inventory.item_name') }}</th>
+                    <th class="text-right">{{ __('pos.quantity') }}</th>
+                    <th>{{ __('app.notes') }}</th>
+                    <th>{{ __('app.users') }}</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($usages as $usage)
                     <tr>
-                        <td class="px-4 py-3 text-slate-500">{{ $usage->usage_date?->format('Y-m-d') }}</td>
-                        <td class="px-4 py-3 font-medium">{{ $usage->inventoryItem?->name }}</td>
-                        <td class="px-4 py-3 text-right text-rose-600 font-semibold">-{{ $usage->quantity }} {{ $usage->inventoryItem?->unit }}</td>
-                        <td class="px-4 py-3 text-xs text-slate-600">{{ $usage->notes ?? '-' }}</td>
-                        <td class="px-4 py-3 text-xs text-slate-500">{{ $usage->user?->name ?? '-' }}</td>
+                        <td class="text-slate-500 tabular-nums whitespace-nowrap">{{ $usage->usage_date?->format('Y-m-d') }}</td>
+                        <td class="font-medium text-slate-900">
+                            <div class="flex items-center gap-2.5">
+                                <x-image-thumb :src="$usage->inventoryItem?->image_url" :alt="$usage->inventoryItem?->name" size="h-8 w-8" />
+                                <span>{{ $usage->inventoryItem?->name }}</span>
+                            </div>
+                        </td>
+                        <td class="text-right text-rose-600 font-semibold tabular-nums whitespace-nowrap">-{{ $usage->quantity }} {{ $usage->inventoryItem?->unit }}</td>
+                        <td class="text-xs text-slate-600">{{ $usage->notes ?? '-' }}</td>
+                        <td class="text-xs text-slate-500">{{ $usage->user?->name ?? '-' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
+                    <tr>
+                        <td colspan="5">
+                            <x-empty-state icon="arrow-up-tray" :title="__('app.no_data')" />
+                        </td>
+                    </tr>
                 @endforelse
             </tbody>
-        </table>
-        <div class="p-4 border-t border-slate-100">{{ $usages->links() }}</div>
+            @if($usages->hasPages())
+                <x-slot:pagination>{{ $usages->links() }}</x-slot:pagination>
+            @endif
+        </x-table>
     </div>
 </div>
 @endsection

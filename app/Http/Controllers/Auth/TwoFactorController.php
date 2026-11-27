@@ -30,8 +30,11 @@ class TwoFactorController extends Controller
         $provisioningUri = $pendingSecret
             ? $this->twoFactorService->getProvisioningUri($user->email, $pendingSecret)
             : null;
+        $qrCodeSvg = $provisioningUri
+            ? $this->twoFactorService->generateQrCodeSvg($provisioningUri)
+            : null;
 
-        return view('auth.two-factor-settings', compact('user', 'pendingSecret', 'provisioningUri'));
+        return view('auth.two-factor-settings', compact('user', 'pendingSecret', 'provisioningUri', 'qrCodeSvg'));
     }
 
     public function enable(Request $request): RedirectResponse
@@ -45,7 +48,7 @@ class TwoFactorController extends Controller
 
         $secret = (string) $request->session()->get('two_factor_pending_secret', '');
         if ($secret === '' || ! $this->twoFactorService->verifyCode($secret, $validated['code'])) {
-            return back()->withErrors(['code' => 'Invalid authentication code.']);
+            return back()->withErrors(['code' => __('auth.two_factor_invalid_code')]);
         }
 
         $user->forceFill([
@@ -93,7 +96,7 @@ class TwoFactorController extends Controller
 
         $user = User::findOrFail($userId);
         if (! $user->two_factor_secret || ! $this->twoFactorService->verifyCode($user->two_factor_secret, $validated['code'])) {
-            return back()->withErrors(['code' => 'Invalid authentication code.']);
+            return back()->withErrors(['code' => __('auth.two_factor_invalid_code')]);
         }
 
         $remember = (bool) $request->session()->pull('two_factor:remember', false);

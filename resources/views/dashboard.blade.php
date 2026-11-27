@@ -7,98 +7,118 @@
     <!-- Period Metrics: Today, Week, Month -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         @foreach([
-            ['label_rev' => __('app.today_revenue'), 'label_exp' => __('app.today_expenses'), 'label_prof' => __('app.today_profit'), 'data' => $stats['today']],
-            ['label_rev' => __('app.week_revenue'), 'label_exp' => __('app.week_expenses'), 'label_prof' => __('app.week_profit'), 'data' => $stats['week']],
-            ['label_rev' => __('app.month_revenue'), 'label_exp' => __('app.month_expenses'), 'label_prof' => __('app.month_profit'), 'data' => $stats['month']],
+            ['label_rev' => __('app.today_revenue'), 'label_exp' => __('app.today_expenses'), 'label_prof' => __('app.today_profit'), 'data' => $stats['today'], 'accent' => 'brand'],
+            ['label_rev' => __('app.week_revenue'), 'label_exp' => __('app.week_expenses'), 'label_prof' => __('app.week_profit'), 'data' => $stats['week'], 'accent' => 'indigo'],
+            ['label_rev' => __('app.month_revenue'), 'label_exp' => __('app.month_expenses'), 'label_prof' => __('app.month_profit'), 'data' => $stats['month'], 'accent' => 'emerald'],
         ] as $card)
-            <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-2">
-                <div class="text-xs font-medium text-slate-500">{{ $card['label_rev'] }}</div>
-                <div class="text-xl font-bold text-slate-900">{{ \App\Support\Currency::idr($card['data']['revenue']) }}</div>
-                <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
-                    <span class="text-rose-600">{{ $card['label_exp'] }}: {{ \App\Support\Currency::idr($card['data']['expenses']) }}</span>
-                    <span class="font-semibold {{ $card['data']['profit'] >= 0 ? 'text-emerald-600' : 'text-rose-600' }}">
+            <x-stat-card
+                :label="$card['label_rev']"
+                :value="\App\Support\Currency::idr($card['data']['revenue'])"
+                icon="banknotes"
+                :accent="$card['accent']">
+                <div class="flex items-center justify-between tabular-nums">
+                    <span class="text-rose-600 font-medium">{{ $card['label_exp'] }}: {{ \App\Support\Currency::idr($card['data']['expenses']) }}</span>
+                    <x-badge :variant="$card['data']['profit'] >= 0 ? 'success' : 'danger'" size="sm">
                         {{ $card['label_prof'] }}: {{ \App\Support\Currency::idr($card['data']['profit']) }}
-                    </span>
+                    </x-badge>
                 </div>
-            </div>
+            </x-stat-card>
         @endforeach
     </div>
 
+    <!-- Unpaid Completed Receivables Alert -->
+    @if(($unpaidCompletedCount ?? 0) > 0)
+        <x-alert variant="warning" :title="__('app.unpaid_completed_title')">
+            {{ __('app.unpaid_completed_count', ['count' => $unpaidCompletedCount]) }} ·
+            <span class="font-bold tabular-nums">{{ \App\Support\Currency::idr($unpaidCompletedAmount) }}</span>
+            — {{ __('app.unpaid_completed_hint') }}
+
+            @can('transactions.view')
+                <x-slot:actions>
+                    <x-button :href="route('transactions.index', ['wash_status' => 'completed', 'payment_status' => 'unpaid'])" variant="warning" size="sm">
+                        {{ __('app.view_all') }}
+                    </x-button>
+                </x-slot:actions>
+            @endcan
+        </x-alert>
+    @endif
+
     <!-- 30-Day Chart & Top Services -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
-            <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.chart_30_days') }}</h2>
+        <x-card :title="__('app.chart_30_days')" class="lg:col-span-2">
             <div class="h-64">
                 <canvas id="carwash30DayChart"></canvas>
             </div>
-        </div>
+        </x-card>
 
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.top_services') }}</h2>
+        <x-card :title="__('app.top_services')">
             @if($stats['top_services']->isEmpty())
-                <p class="text-sm text-slate-500">{{ __('app.no_data') }}</p>
+                <x-empty-state icon="sparkles" :title="__('app.no_data')" />
             @else
                 <ul class="divide-y divide-slate-100 text-sm">
                     @foreach($stats['top_services'] as $svc)
-                        <li class="py-2.5 flex items-center justify-between">
-                            <div>
-                                <div class="font-medium text-slate-800">{{ $svc->service_name }}</div>
-                                <div class="text-xs text-slate-500">{{ $svc->qty_sold }}x</div>
+                        <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="font-medium text-slate-800 truncate">{{ $svc->service_name }}</div>
+                                <div class="text-xs text-slate-500 tabular-nums">{{ $svc->qty_sold }}x</div>
                             </div>
-                            <span class="font-semibold text-sky-700">{{ \App\Support\Currency::idr($svc->revenue) }}</span>
+                            <span class="font-semibold text-brand-700 tabular-nums shrink-0">{{ \App\Support\Currency::idr($svc->revenue) }}</span>
                         </li>
                     @endforeach
                 </ul>
             @endif
-        </div>
+        </x-card>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Low Stock Alerts -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="font-semibold text-slate-800">{{ __('app.low_stock_alerts') }}</h2>
-                @can('inventory.view')
-                    <a href="{{ route('inventory-items.index') }}" class="text-xs text-sky-600 hover:underline">{{ __('app.view_all') }}</a>
-                @endcan
-            </div>
+        <x-card :title="__('app.low_stock_alerts')">
+            @can('inventory.view')
+                <x-slot:actions>
+                    <a href="{{ route('inventory-items.index') }}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.view_all') }}</a>
+                </x-slot:actions>
+            @endcan
+
             @if($lowStockItems->isEmpty())
-                <p class="text-sm text-slate-500">{{ __('app.no_data') }}</p>
+                <x-empty-state icon="cube" :title="__('app.no_data')" />
             @else
                 <ul class="divide-y divide-slate-100 text-sm">
                     @foreach($lowStockItems as $item)
-                        <li class="py-2.5 flex items-center justify-between">
-                            <div>
-                                <div class="font-medium text-slate-800">{{ $item->name }}</div>
-                                <div class="text-xs text-slate-500">{{ $item->sku }}</div>
+                        <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <x-image-thumb :src="$item->image_url" :alt="$item->name" size="h-9 w-9" />
+                                <div class="min-w-0">
+                                    <div class="font-medium text-slate-800 truncate">{{ $item->name }}</div>
+                                    <div class="text-xs text-slate-500 font-mono">{{ $item->sku }}</div>
+                                </div>
                             </div>
-                            <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">
+                            <x-badge variant="danger" dot class="tabular-nums shrink-0">
                                 {{ $item->current_stock }} / {{ $item->min_stock }} {{ $item->unit }}
-                            </span>
+                            </x-badge>
                         </li>
                     @endforeach
                 </ul>
             @endif
-        </div>
+        </x-card>
 
         <!-- Pending Price Requests -->
         @can('services.manage')
-            <div class="bg-white rounded-xl border border-slate-200 p-5">
-                <div class="flex items-center justify-between mb-4">
-                    <h2 class="font-semibold text-slate-800">{{ __('app.pending_price_requests') }}</h2>
-                    <a href="{{ route('price-requests.index') }}" class="text-xs text-sky-600 hover:underline">{{ __('app.view_all') }}</a>
-                </div>
+            <x-card :title="__('app.pending_price_requests')">
+                <x-slot:actions>
+                    <a href="{{ route('price-requests.index') }}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.view_all') }}</a>
+                </x-slot:actions>
+
                 @if($pendingPriceRequests->isEmpty())
-                    <p class="text-sm text-slate-500">{{ __('app.no_data') }}</p>
+                    <x-empty-state icon="check-badge" :title="__('app.no_data')" />
                 @else
                     <ul class="divide-y divide-slate-100 text-sm">
                         @foreach($pendingPriceRequests as $req)
-                            <li class="py-2.5 flex items-center justify-between">
-                                <div>
-                                    <div class="font-medium text-slate-800">{{ $req->service?->name }}</div>
+                            <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <div class="font-medium text-slate-800 truncate">{{ $req->service?->name }}</div>
                                     <div class="text-xs text-slate-500">{{ $req->requester?->name }}</div>
                                 </div>
-                                <div class="text-right">
+                                <div class="text-right tabular-nums shrink-0">
                                     <div class="text-xs text-slate-400 line-through">{{ \App\Support\Currency::idr($req->current_price) }}</div>
                                     <div class="font-semibold text-amber-600">{{ \App\Support\Currency::idr($req->proposed_price) }}</div>
                                 </div>
@@ -106,7 +126,7 @@
                         @endforeach
                     </ul>
                 @endif
-            </div>
+            </x-card>
         @endcan
     </div>
 </div>
@@ -126,16 +146,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     label: @json(__('app.today_revenue')),
                     data: rows.map(r => r.net_revenue),
                     borderColor: '#0284c7',
-                    backgroundColor: 'rgba(2, 132, 199, 0.1)',
-                    tension: 0.3,
+                    backgroundColor: 'rgba(2, 132, 199, 0.08)',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    tension: 0.35,
                     fill: true,
                 },
                 {
                     label: @json(__('app.today_expenses')),
                     data: rows.map(r => r.expenses),
                     borderColor: '#e11d48',
-                    backgroundColor: 'rgba(225, 29, 72, 0.08)',
-                    tension: 0.3,
+                    backgroundColor: 'rgba(225, 29, 72, 0.06)',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    pointHoverRadius: 5,
+                    tension: 0.35,
                     fill: true,
                 }
             ]
@@ -143,15 +169,65 @@ document.addEventListener('DOMContentLoaded', () => {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
             scales: {
-                y: {
+                x: {
+                    grid: {
+                        display: false,
+                    },
                     ticks: {
-                        callback: (value) => window.formatRupiah ? window.formatRupiah(value) : ('Rp ' + new Intl.NumberFormat('id-ID').format(value)),
+                        color: '#64748b',
+                        font: { size: 11 },
+                    }
+                },
+                y: {
+                    grid: {
+                        color: '#f1f5f9',
+                    },
+                    border: {
+                        display: false,
+                    },
+                    title: {
+                        display: true,
+                        text: @json(__('app.chart_y_axis_label')),
+                        color: '#64748b',
+                        font: { size: 11, weight: '600' },
+                    },
+                    ticks: {
+                        color: '#64748b',
+                        font: { size: 11 },
+                        callback: (value) => {
+                            const num = Number(value) || 0;
+                            const isId = @json(app()->getLocale() === 'id');
+                            if (Math.abs(num) >= 1000000) {
+                                const m = (num / 1000000).toLocaleString(isId ? 'id-ID' : 'en-US', { maximumFractionDigits: 1 });
+                                return isId ? `${m} jt` : `${m}M`;
+                            }
+                            if (Math.abs(num) >= 1000) {
+                                const k = (num / 1000).toLocaleString(isId ? 'id-ID' : 'en-US', { maximumFractionDigits: 0 });
+                                return isId ? `${k} rb` : `${k}K`;
+                            }
+                            return window.formatRupiah ? window.formatRupiah(num) : ('Rp ' + num);
+                        },
                     }
                 }
             },
             plugins: {
+                legend: {
+                    labels: {
+                        usePointStyle: true,
+                        boxWidth: 8,
+                        color: '#334155',
+                        font: { size: 12, weight: '500' },
+                    }
+                },
                 tooltip: {
+                    backgroundColor: '#0f172a',
+                    padding: 10,
+                    cornerRadius: 8,
                     callbacks: {
                         label: (context) => `${context.dataset.label}: ${window.formatRupiah ? window.formatRupiah(context.parsed.y) : ('Rp ' + new Intl.NumberFormat('id-ID').format(context.parsed.y))}`,
                     }

@@ -3,53 +3,68 @@
 @section('title', __('app.price_requests'))
 
 @section('content')
-<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-    <table class="w-full text-sm text-left">
-        <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+<x-table>
+    <thead>
+        <tr>
+            <th>{{ __('app.services') }}</th>
+            <th>{{ __('app.requested_by') }}</th>
+            <th class="text-right">{{ __('app.current_price') }}</th>
+            <th class="text-right">{{ __('app.proposed_price') }}</th>
+            <th>{{ __('app.reason') }}</th>
+            <th>{{ __('app.status') }}</th>
+            <th class="text-right">{{ __('app.actions') }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        @forelse($requests as $req)
+            @php
+                $statusVariant = match($req->status) {
+                    'approved' => 'success',
+                    'rejected' => 'danger',
+                    default => 'warning',
+                };
+            @endphp
             <tr>
-                <th class="px-4 py-3">{{ __('app.services') }}</th>
-                <th class="px-4 py-3">{{ __('app.requested_by') }}</th>
-                <th class="px-4 py-3 text-right">{{ __('app.current_price') }}</th>
-                <th class="px-4 py-3 text-right">{{ __('app.proposed_price') }}</th>
-                <th class="px-4 py-3">{{ __('app.reason') }}</th>
-                <th class="px-4 py-3">{{ __('app.status') }}</th>
-                <th class="px-4 py-3 text-right">{{ __('app.actions') }}</th>
+                <td class="font-medium text-slate-900">
+                    <div class="flex items-center gap-2.5">
+                        <x-image-thumb :src="$req->service?->image_url" :alt="$req->service?->name" size="h-8 w-8" />
+                        <span>{{ $req->service?->name }}</span>
+                    </div>
+                </td>
+                <td>{{ $req->requester?->name }}</td>
+                <td class="text-right text-slate-500 tabular-nums">{{ \App\Support\Currency::idr($req->current_price) }}</td>
+                <td class="text-right font-semibold text-brand-700 tabular-nums">{{ \App\Support\Currency::idr($req->proposed_price) }}</td>
+                <td class="text-xs text-slate-600">{{ $req->reason ?? '-' }}</td>
+                <td>
+                    <x-badge :variant="$statusVariant" size="sm" dot>
+                        {{ __('app.price_statuses.' . $req->status) }}
+                    </x-badge>
+                </td>
+                <td class="text-right space-x-1.5 whitespace-nowrap">
+                    @if($req->status === 'pending' && auth()->user()->isOwner())
+                        <form action="{{ route('price-requests.approve', $req) }}" method="POST" class="inline">
+                            @csrf
+                            <x-button type="submit" variant="success" size="xs">{{ __('app.approve') }}</x-button>
+                        </form>
+                        <form action="{{ route('price-requests.reject', $req) }}" method="POST" class="inline">
+                            @csrf
+                            <x-button type="submit" variant="danger" size="xs">{{ __('app.reject') }}</x-button>
+                        </form>
+                    @else
+                        <span class="text-xs text-slate-400">{{ $req->reviewer?->name ?? '-' }}</span>
+                    @endif
+                </td>
             </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-100">
-            @forelse($requests as $req)
-                <tr>
-                    <td class="px-4 py-3 font-medium">{{ $req->service?->name }}</td>
-                    <td class="px-4 py-3">{{ $req->requester?->name }}</td>
-                    <td class="px-4 py-3 text-right text-slate-500">{{ \App\Support\Currency::idr($req->current_price) }}</td>
-                    <td class="px-4 py-3 text-right font-semibold text-sky-700">{{ \App\Support\Currency::idr($req->proposed_price) }}</td>
-                    <td class="px-4 py-3 text-xs text-slate-600">{{ $req->reason ?? '-' }}</td>
-                    <td class="px-4 py-3">
-                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold
-                            {{ $req->status === 'approved' ? 'bg-emerald-100 text-emerald-700' : ($req->status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800') }}">
-                            {{ __('app.price_statuses.' . $req->status) }}
-                        </span>
-                    </td>
-                    <td class="px-4 py-3 text-right space-x-2">
-                        @if($req->status === 'pending' && auth()->user()->isOwner())
-                            <form action="{{ route('price-requests.approve', $req) }}" method="POST" class="inline">
-                                @csrf
-                                <button type="submit" class="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs">{{ __('app.approve') }}</button>
-                            </form>
-                            <form action="{{ route('price-requests.reject', $req) }}" method="POST" class="inline">
-                                @csrf
-                                <button type="submit" class="px-2.5 py-1 rounded bg-rose-600 text-white text-xs">{{ __('app.reject') }}</button>
-                            </form>
-                        @else
-                            <span class="text-xs text-slate-400">{{ $req->reviewer?->name ?? '-' }}</span>
-                        @endif
-                    </td>
-                </tr>
-            @empty
-                <tr><td colspan="7" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
-            @endforelse
-        </tbody>
-    </table>
-    <div class="p-4 border-t border-slate-100">{{ $requests->links() }}</div>
-</div>
+        @empty
+            <tr>
+                <td colspan="7">
+                    <x-empty-state icon="check-badge" :title="__('app.no_data')" />
+                </td>
+            </tr>
+        @endforelse
+    </tbody>
+    @if($requests->hasPages())
+        <x-slot:pagination>{{ $requests->links() }}</x-slot:pagination>
+    @endif
+</x-table>
 @endsection

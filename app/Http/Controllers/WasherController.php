@@ -34,7 +34,12 @@ class WasherController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
             'commission_type' => ['required', 'string', Rule::in(['percentage', 'fixed'])],
-            'commission_value' => ['required', 'integer', 'min:0'],
+            'commission_value' => [
+                'required',
+                'integer',
+                'min:0',
+                Rule::when($request->input('commission_type') === 'percentage', ['max:100']),
+            ],
         ]);
 
         Washer::create($data);

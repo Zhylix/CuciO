@@ -7,6 +7,7 @@ use App\Models\InventoryItem;
 use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
+use App\Models\Washer;
 use App\Support\Currency;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -19,9 +20,20 @@ class ReportService
         'monthly_income' => 'Monthly Income Report',
         'expenses' => 'Expense Report',
         'profit_loss' => 'Profit & Loss',
+        'washer_commissions' => 'Washer Commissions',
         'inventory_movement' => 'Inventory Movement',
         'stock_balance' => 'Stock Balance',
     ];
+
+    public static function localizedReportTypes(): array
+    {
+        $types = [];
+        foreach (array_keys(self::REPORT_TYPES) as $key) {
+            $types[$key] = __('reports.report_types.' . $key);
+        }
+
+        return $types;
+    }
 
     public function getDashboardStats(): array
     {
@@ -36,63 +48,171 @@ class ReportService
         ];
     }
 
-    public function getReportDataset(string $type, Carbon $start, Carbon $end): array
+    public function getReportDataset(string $type, Carbon $start, Carbon $end, ?int $washerId = null): array
     {
         return match ($type) {
             'daily_income' => $this->dailyIncomeDataset($start, $end),
             'monthly_income' => $this->monthlyIncomeDataset($start, $end),
             'expenses' => $this->expensesDataset($start, $end),
             'profit_loss' => $this->profitLossDataset($start, $end),
+            'washer_commissions' => $this->washerCommissionsDataset($start, $end, $washerId),
             'inventory_movement' => $this->inventoryMovementDataset($start, $end),
             'stock_balance' => $this->stockBalanceDataset(),
             default => $this->dailyIncomeDataset($start, $end),
         };
     }
 
+    public function getWasherCommissions(Carbon $start, Carbon $end, ?int $washerId = null): array
+    {
+        $transactions = Transaction::with('items')
+            ->whereBetween('transaction_at', [$start->copy()->startOfDay(), $end->copy()->endOfDay()])
+            ->get();
+
+        $buckets = [];
+
+        $initBucket = static function (int $wId) use (&$buckets): void {
+            if (! isset($buckets[$wId])) {
+                $buckets[$wId] = [
+                    'paid_transactions' => 0,
+                    'paid_revenue' => 0,
+                    'paid_commission' => 0,
+                    'unpaid_transactions' => 0,
+                    'unpaid_commission' => 0,
+                ];
+            }
+        };
+
+        foreach ($transactions as $tx) {
+            $isPaid = $tx->payment_status === 'paid';
+            $itemWashers = $tx->items->filter(fn (TransactionItem $item) => $item->washer_id !== null);
+
+            if ($itemWashers->isNotEmpty()) {
+                $txSubtotal = max(0, (int) $tx->subtotal);
+                $txTotal = max(0, (int) $tx->total_amount);
+                $countedTxForWasher = [];
+
+                foreach ($itemWashers as $item) {
+                    $wId = (int) $item->washer_id;
+                    if ($washerId !== null && $wId !== $washerId) {
+                        continue;
+                    }
+
+                    $initBucket($wId);
+                    $netShare = $txSubtotal > 0
+                        ? (int) round(((int) $item->subtotal / $txSubtotal) * $txTotal)
+                        : 0;
+                    $itemCommission = (int) $item->commission_amount;
+
+                    if ($isPaid) {
+                        if (! isset($countedTxForWasher[$wId])) {
+                            $buckets[$wId]['paid_transactions']++;
+                            $countedTxForWasher[$wId] = true;
+                        }
+                        $buckets[$wId]['paid_revenue'] += $netShare;
+                        $buckets[$wId]['paid_commission'] += $itemCommission;
+                    } else {
+                        if (! isset($countedTxForWasher[$wId])) {
+                            $buckets[$wId]['unpaid_transactions']++;
+                            $countedTxForWasher[$wId] = true;
+                        }
+                        $buckets[$wId]['unpaid_commission'] += $itemCommission;
+                    }
+                }
+            } elseif ($tx->washer_id !== null) {
+                $wId = (int) $tx->washer_id;
+                if ($washerId !== null && $wId !== $washerId) {
+                    continue;
+                }
+
+                $initBucket($wId);
+                if ($isPaid) {
+                    $buckets[$wId]['paid_transactions']++;
+                    $buckets[$wId]['paid_revenue'] += (int) $tx->total_amount;
+                    $buckets[$wId]['paid_commission'] += (int) $tx->washer_commission;
+                } else {
+                    $buckets[$wId]['unpaid_transactions']++;
+                    $buckets[$wId]['unpaid_commission'] += (int) $tx->washer_commission;
+                }
+            }
+        }
+
+        $washers = Washer::withTrashed()
+            ->when($washerId !== null, fn ($q) => $q->where('id', $washerId))
+            ->whereIn('id', array_keys($buckets))
+            ->orderBy('name')
+            ->get();
+
+        $rows = $washers->map(function (Washer $washer) use ($buckets): array {
+            $stat = $buckets[$washer->id] ?? [];
+
+            return [
+                'washer_id' => $washer->id,
+                'washer_name' => $washer->name,
+                'commission_type' => $washer->commission_type,
+                'commission_value' => (int) $washer->commission_value,
+                'paid_transactions' => (int) ($stat['paid_transactions'] ?? 0),
+                'paid_revenue' => (int) ($stat['paid_revenue'] ?? 0),
+                'paid_commission' => (int) ($stat['paid_commission'] ?? 0),
+                'unpaid_transactions' => (int) ($stat['unpaid_transactions'] ?? 0),
+                'unpaid_commission' => (int) ($stat['unpaid_commission'] ?? 0),
+            ];
+        })->values();
+
+        return [
+            'rows' => $rows,
+            'totals' => [
+                'paid_transactions' => (int) $rows->sum('paid_transactions'),
+                'paid_revenue' => (int) $rows->sum('paid_revenue'),
+                'paid_commission' => (int) $rows->sum('paid_commission'),
+                'unpaid_transactions' => (int) $rows->sum('unpaid_transactions'),
+                'unpaid_commission' => (int) $rows->sum('unpaid_commission'),
+            ],
+        ];
+    }
+
     public function getSummary(Carbon $start, Carbon $end): array
     {
-        $paidTransactions = Transaction::query()
-            ->whereBetween('transaction_at', [$start->copy()->startOfDay(), $end->copy()->endOfDay()])
-            ->where('payment_status', 'paid');
+        $periodStart = $start->copy()->startOfDay();
+        $periodEnd = $end->copy()->endOfDay();
 
         $allTransactionsCount = Transaction::query()
-            ->whereBetween('transaction_at', [$start->copy()->startOfDay(), $end->copy()->endOfDay()])
+            ->whereBetween('transaction_at', [$periodStart, $periodEnd])
             ->count();
 
-        $totals = (clone $paidTransactions)->selectRaw(
-            'COUNT(*) as paid_count,
-            COALESCE(SUM(subtotal), 0) as gross_revenue,
-            COALESCE(SUM(discount_amount), 0) as total_discount,
-            COALESCE(SUM(total_amount), 0) as net_revenue,
-            COALESCE(SUM(washer_commission), 0) as total_commission'
-        )->first();
+        $financials = $this->calculatePeriodFinancials($periodStart, $periodEnd);
 
-        $totalExpenses = (int) Expense::query()
-            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
-            ->sum('amount');
-
-        $netRevenue = (int) ($totals->net_revenue ?? 0);
-        $totalCommission = (int) ($totals->total_commission ?? 0);
-        $netProfit = $netRevenue - $totalExpenses - $totalCommission;
-
+        // Exclude commission payout expenses from operational expense breakdown in P&L
+        // because washer commissions are already accrued from transactions.washer_commission.
         $expenseBreakdown = Expense::query()
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->where('is_commission_payout', false)
             ->groupBy('category')
             ->selectRaw('category, SUM(amount) as total')
             ->orderByDesc('total')
             ->get();
 
+        $unpaidCompleted = Transaction::query()
+            ->whereBetween('transaction_at', [$periodStart, $periodEnd])
+            ->where('wash_status', 'completed')
+            ->where('payment_status', 'unpaid')
+            ->selectRaw('COUNT(*) as unpaid_count, COALESCE(SUM(total_amount), 0) as unpaid_amount')
+            ->first();
+
         return [
             'start_date' => $start->toDateString(),
             'end_date' => $end->toDateString(),
             'total_transactions' => $allTransactionsCount,
-            'paid_transactions' => (int) ($totals->paid_count ?? 0),
-            'gross_revenue' => (int) ($totals->gross_revenue ?? 0),
-            'total_discount' => (int) ($totals->total_discount ?? 0),
-            'net_revenue' => $netRevenue,
-            'total_expenses' => $totalExpenses,
-            'washer_commissions' => $totalCommission,
-            'net_profit' => $netProfit,
+            'paid_transactions' => $financials['paid_transactions'],
+            'gross_revenue' => $financials['gross_revenue'],
+            'total_discount' => $financials['total_discount'],
+            'net_revenue' => $financials['net_revenue'],
+            'total_expenses' => $financials['total_expenses'],
+            'washer_commissions' => $financials['washer_commissions'],
+            'commission_payouts' => $financials['commission_payouts'],
+            'commission_outstanding' => max(0, $financials['washer_commissions'] - $financials['commission_payouts']),
+            'net_profit' => $financials['net_profit'],
+            'unpaid_completed_count' => (int) ($unpaidCompleted->unpaid_count ?? 0),
+            'unpaid_completed_amount' => (int) ($unpaidCompleted->unpaid_amount ?? 0),
             'top_services' => $this->getTopServices($start, $end, 10),
             'expense_breakdown' => $expenseBreakdown,
         ];
@@ -114,6 +234,7 @@ class ReportService
 
         $expByDay = Expense::query()
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->where('is_commission_payout', false)
             ->selectRaw('expense_date as dt, SUM(amount) as expenses')
             ->groupBy('expense_date')
             ->get()
@@ -144,46 +265,47 @@ class ReportService
         return $rows;
     }
 
-    public function getMonthlyRows(int $months = 12): Collection
+    public function getMonthlyRows(int $months = 12, ?Carbon $startOverride = null, ?Carbon $endOverride = null): Collection
     {
-        $start = now()->subMonths($months - 1)->startOfMonth();
-        $end = now()->endOfMonth();
+        $start = ($startOverride ?? now()->subMonths($months - 1))->copy()->startOfMonth();
+        $end = ($endOverride ?? now())->copy()->endOfMonth();
 
+        // DB-agnostic monthly aggregation (works on both MySQL and SQLite)
         $txByMonth = Transaction::query()
             ->whereBetween('transaction_at', [$start, $end])
             ->where('payment_status', 'paid')
-            ->selectRaw("DATE_FORMAT(transaction_at, '%Y-%m') as ym, COUNT(*) as tx_count, SUM(subtotal) as gross, SUM(discount_amount) as discount, SUM(total_amount) as revenue, SUM(washer_commission) as commission")
-            ->groupBy(DB::raw("DATE_FORMAT(transaction_at, '%Y-%m')"))
-            ->get()
-            ->keyBy('ym');
+            ->get(['transaction_at', 'subtotal', 'discount_amount', 'total_amount', 'washer_commission'])
+            ->groupBy(fn (Transaction $tx) => $tx->transaction_at?->format('Y-m') ?? '');
 
         $expByMonth = Expense::query()
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
-            ->selectRaw("DATE_FORMAT(expense_date, '%Y-%m') as ym, SUM(amount) as expenses")
-            ->groupBy(DB::raw("DATE_FORMAT(expense_date, '%Y-%m')"))
-            ->get()
-            ->keyBy('ym');
+            ->where('is_commission_payout', false)
+            ->get(['expense_date', 'amount'])
+            ->groupBy(fn (Expense $e) => $e->expense_date?->format('Y-m') ?? '');
 
         $rows = collect();
-        for ($i = 0; $i < $months; $i++) {
-            $ym = $start->copy()->addMonths($i)->format('Y-m');
-            $tx = $txByMonth->get($ym);
-            $exp = $expByMonth->get($ym);
+        $cursor = $start->copy()->startOfMonth();
+        while ($cursor->lte($end)) {
+            $ym = $cursor->format('Y-m');
+            $txGroup = $txByMonth->get($ym, collect());
+            $expGroup = $expByMonth->get($ym, collect());
 
-            $revenue = (int) ($tx->revenue ?? 0);
-            $commission = (int) ($tx->commission ?? 0);
-            $expenses = (int) ($exp->expenses ?? 0);
+            $revenue = (int) $txGroup->sum('total_amount');
+            $commission = (int) $txGroup->sum('washer_commission');
+            $expenses = (int) $expGroup->sum('amount');
 
             $rows->push([
                 'month' => $ym,
-                'transactions' => (int) ($tx->tx_count ?? 0),
-                'gross_revenue' => (int) ($tx->gross ?? 0),
-                'discount' => (int) ($tx->discount ?? 0),
+                'transactions' => $txGroup->count(),
+                'gross_revenue' => (int) $txGroup->sum('subtotal'),
+                'discount' => (int) $txGroup->sum('discount_amount'),
                 'net_revenue' => $revenue,
                 'expenses' => $expenses,
                 'washer_commissions' => $commission,
                 'net_profit' => $revenue - $expenses - $commission,
             ]);
+
+            $cursor->addMonth();
         }
 
         return $rows;
@@ -198,21 +320,64 @@ class ReportService
             ->get();
     }
 
-    private function periodMetrics(Carbon $start, Carbon $end): array
+    /**
+     * Shared financial calculation for Dashboard and P&L Summary so both always
+     * use the exact same profit definition:
+     * net_profit = net_revenue - operational_expenses - washer_commissions.
+     *
+     * Note: Expenses flagged with `is_commission_payout = true` represent cash
+     * disbursements of washer commissions already accrued on transactions, so
+     * they are excluded from `total_expenses` to prevent double counting in P&L
+     * and reported separately as `commission_payouts`.
+     */
+    private function calculatePeriodFinancials(Carbon $start, Carbon $end): array
     {
-        $revenue = (int) Transaction::query()
+        $totals = Transaction::query()
             ->whereBetween('transaction_at', [$start, $end])
             ->where('payment_status', 'paid')
-            ->sum('total_amount');
+            ->selectRaw(
+                'COUNT(*) as paid_count,
+                COALESCE(SUM(subtotal), 0) as gross_revenue,
+                COALESCE(SUM(discount_amount), 0) as total_discount,
+                COALESCE(SUM(total_amount), 0) as net_revenue,
+                COALESCE(SUM(washer_commission), 0) as total_commission'
+            )
+            ->first();
 
-        $expenses = (int) Expense::query()
+        $totalExpenses = (int) Expense::query()
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->where('is_commission_payout', false)
             ->sum('amount');
 
+        $commissionPayouts = (int) Expense::query()
+            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->where('is_commission_payout', true)
+            ->sum('amount');
+
+        $netRevenue = (int) ($totals->net_revenue ?? 0);
+        $totalCommission = (int) ($totals->total_commission ?? 0);
+
         return [
-            'revenue' => $revenue,
-            'expenses' => $expenses,
-            'profit' => $revenue - $expenses,
+            'paid_transactions' => (int) ($totals->paid_count ?? 0),
+            'gross_revenue' => (int) ($totals->gross_revenue ?? 0),
+            'total_discount' => (int) ($totals->total_discount ?? 0),
+            'net_revenue' => $netRevenue,
+            'total_expenses' => $totalExpenses,
+            'washer_commissions' => $totalCommission,
+            'commission_payouts' => $commissionPayouts,
+            'net_profit' => $netRevenue - $totalExpenses - $totalCommission,
+        ];
+    }
+
+    private function periodMetrics(Carbon $start, Carbon $end): array
+    {
+        $financials = $this->calculatePeriodFinancials($start, $end);
+
+        return [
+            'revenue' => $financials['net_revenue'],
+            'expenses' => $financials['total_expenses'],
+            'commissions' => $financials['washer_commissions'],
+            'profit' => $financials['net_profit'],
         ];
     }
 
@@ -232,8 +397,9 @@ class ReportService
 
     private function dailyIncomeDataset(Carbon $start, Carbon $end): array
     {
+        $dateFormat = app()->getLocale() === 'id' ? 'd/m/Y' : 'Y-m-d';
         $rows = $this->getDailyRows(30, $start, $end)->map(fn (array $row) => [
-            $row['date'],
+            Carbon::parse($row['date'])->format($dateFormat),
             $row['transactions'],
             Currency::idr($row['gross_revenue']),
             Currency::idr($row['discount']),
@@ -241,15 +407,21 @@ class ReportService
         ])->all();
 
         return [
-            'title' => 'Daily Income Report',
-            'headers' => ['Date', 'Paid Transactions', 'Gross Revenue (IDR)', 'Discount (IDR)', 'Net Revenue (IDR)'],
+            'title' => __('reports.report_types.daily_income'),
+            'headers' => [
+                __('reports.headers.date'),
+                __('reports.headers.paid_transactions'),
+                __('reports.headers.gross_revenue'),
+                __('reports.headers.discount'),
+                __('reports.headers.net_revenue'),
+            ],
             'rows' => $rows,
         ];
     }
 
     private function monthlyIncomeDataset(Carbon $start, Carbon $end): array
     {
-        $rows = $this->getMonthlyRows(12)->map(fn (array $row) => [
+        $rows = $this->getMonthlyRows(12, $start, $end)->map(fn (array $row) => [
             $row['month'],
             $row['transactions'],
             Currency::idr($row['gross_revenue']),
@@ -258,20 +430,27 @@ class ReportService
         ])->all();
 
         return [
-            'title' => 'Monthly Income Report',
-            'headers' => ['Month', 'Paid Transactions', 'Gross Revenue (IDR)', 'Discount (IDR)', 'Net Revenue (IDR)'],
+            'title' => __('reports.report_types.monthly_income'),
+            'headers' => [
+                __('reports.headers.month'),
+                __('reports.headers.paid_transactions'),
+                __('reports.headers.gross_revenue'),
+                __('reports.headers.discount'),
+                __('reports.headers.net_revenue'),
+            ],
             'rows' => $rows,
         ];
     }
 
     private function expensesDataset(Carbon $start, Carbon $end): array
     {
+        $dateFormat = app()->getLocale() === 'id' ? 'd/m/Y' : 'Y-m-d';
         $rows = Expense::with(['expenseCategory', 'user'])
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
             ->orderBy('expense_date')
             ->get()
             ->map(fn (Expense $e) => [
-                $e->expense_date?->format('Y-m-d'),
+                $e->expense_date?->format($dateFormat) ?? '-',
                 $e->expenseCategory?->name ?? ucfirst($e->category),
                 $e->description,
                 strtoupper($e->payment_method),
@@ -281,8 +460,15 @@ class ReportService
             ->all();
 
         return [
-            'title' => 'Expense Report',
-            'headers' => ['Date', 'Category', 'Description', 'Payment Method', 'Paid By', 'Amount (IDR)'],
+            'title' => __('reports.report_types.expenses'),
+            'headers' => [
+                __('reports.headers.date'),
+                __('reports.headers.category'),
+                __('reports.headers.description'),
+                __('reports.headers.payment_method'),
+                __('reports.headers.paid_by'),
+                __('reports.headers.amount'),
+            ],
             'rows' => $rows,
         ];
     }
@@ -292,27 +478,83 @@ class ReportService
         $summary = $this->getSummary($start, $end);
 
         return [
-            'title' => 'Profit & Loss',
-            'headers' => ['Metric', 'Amount (IDR)'],
-            'rows' => [
-                ['Gross Revenue', Currency::idr($summary['gross_revenue'])],
-                ['Total Discounts', Currency::idr($summary['total_discount'])],
-                ['Net Revenue', Currency::idr($summary['net_revenue'])],
-                ['Total Expenses', Currency::idr($summary['total_expenses'])],
-                ['Washer Commissions', Currency::idr($summary['washer_commissions'])],
-                ['Net Profit', Currency::idr($summary['net_profit'])],
+            'title' => __('reports.report_types.profit_loss'),
+            'headers' => [
+                __('reports.headers.metric'),
+                __('reports.headers.amount'),
             ],
+            'rows' => [
+                [__('reports.rows.gross_revenue'), Currency::idr($summary['gross_revenue'])],
+                [__('reports.rows.total_discounts'), Currency::idr($summary['total_discount'])],
+                [__('reports.rows.net_revenue'), Currency::idr($summary['net_revenue'])],
+                [__('reports.rows.total_expenses'), Currency::idr($summary['total_expenses'])],
+                [__('reports.rows.washer_commissions'), Currency::idr($summary['washer_commissions'])],
+                ['Komisi Dibayar (Payout)', Currency::idr($summary['commission_payouts'])],
+                ['Sisa Komisi Terutang', Currency::idr($summary['commission_outstanding'])],
+                [__('reports.rows.net_profit'), Currency::idr($summary['net_profit'])],
+                [__('reports.rows.receivables'), Currency::idr($summary['unpaid_completed_amount'])],
+            ],
+        ];
+    }
+
+    private function washerCommissionsDataset(Carbon $start, Carbon $end, ?int $washerId = null): array
+    {
+        $data = $this->getWasherCommissions($start, $end, $washerId);
+        $rows = $data['rows']->map(function (array $row): array {
+            $scheme = $row['commission_type'] === 'fixed'
+                ? Currency::idr($row['commission_value'])
+                : $row['commission_value'] . '%';
+
+            return [
+                $row['washer_name'],
+                $scheme,
+                $row['paid_transactions'],
+                Currency::idr($row['paid_revenue']),
+                Currency::idr($row['paid_commission']),
+                $row['unpaid_transactions'],
+                Currency::idr($row['unpaid_commission']),
+            ];
+        })->all();
+
+        if ($rows !== []) {
+            $totals = $data['totals'];
+            $rows[] = [
+                __('reports.rows.total'),
+                '-',
+                $totals['paid_transactions'],
+                Currency::idr($totals['paid_revenue']),
+                Currency::idr($totals['paid_commission']),
+                $totals['unpaid_transactions'],
+                Currency::idr($totals['unpaid_commission']),
+            ];
+        }
+
+        return [
+            'title' => __('reports.report_types.washer_commissions'),
+            'headers' => [
+                __('reports.headers.washer_name'),
+                __('reports.headers.commission_rate'),
+                __('reports.headers.paid_transactions'),
+                __('reports.headers.paid_turnover'),
+                __('reports.headers.paid_commission'),
+                __('reports.headers.unpaid_transactions'),
+                __('reports.headers.unpaid_commission'),
+            ],
+            'rows' => $rows,
         ];
     }
 
     private function inventoryMovementDataset(Carbon $start, Carbon $end): array
     {
+        $dateTimeFormat = app()->getLocale() === 'id' ? 'd/m/Y H:i' : 'Y-m-d H:i';
+        $displayTz = (string) config('app.display_timezone', 'Asia/Jakarta');
+
         $rows = StockMovement::with(['inventoryItem', 'user'])
             ->whereBetween('moved_at', [$start->copy()->startOfDay(), $end->copy()->endOfDay()])
             ->orderBy('moved_at')
             ->get()
             ->map(fn (StockMovement $m) => [
-                $m->moved_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i'),
+                $m->moved_at?->timezone($displayTz)->format($dateTimeFormat) ?? '-',
                 $m->inventoryItem?->sku ?? '-',
                 $m->inventoryItem?->name ?? '-',
                 ucfirst($m->type),
@@ -324,8 +566,17 @@ class ReportService
             ->all();
 
         return [
-            'title' => 'Inventory Movement',
-            'headers' => ['Date (WIB)', 'SKU', 'Item Name', 'Type', 'Qty Change', 'Before', 'After', 'Notes'],
+            'title' => __('reports.report_types.inventory_movement'),
+            'headers' => [
+                __('reports.headers.date_wib'),
+                __('reports.headers.sku'),
+                __('reports.headers.item_name'),
+                __('reports.headers.type'),
+                __('reports.headers.qty_change'),
+                __('reports.headers.before'),
+                __('reports.headers.after'),
+                __('reports.headers.notes'),
+            ],
             'rows' => $rows,
         ];
     }
@@ -342,15 +593,26 @@ class ReportService
                 $item->unit,
                 (float) $item->current_stock,
                 (float) $item->min_stock,
-                $item->isLowStock() ? 'Low Stock' : 'In Stock',
+                (float) $item->current_stock < 0
+                    ? 'Stok Minus'
+                    : ($item->isLowStock() ? __('reports.rows.low_stock') : __('reports.rows.in_stock')),
                 Currency::idr($item->unit_cost),
                 Currency::idr((float) $item->current_stock * (int) $item->unit_cost),
             ])
             ->all();
 
         return [
-            'title' => 'Stock Balance',
-            'headers' => ['SKU', 'Item Name', 'Unit', 'Current Stock', 'Min Stock', 'Status', 'Unit Cost (IDR)', 'Stock Value (IDR)'],
+            'title' => __('reports.report_types.stock_balance'),
+            'headers' => [
+                __('reports.headers.sku'),
+                __('reports.headers.item_name'),
+                __('reports.headers.unit'),
+                __('reports.headers.current_stock'),
+                __('reports.headers.min_stock'),
+                __('reports.headers.status'),
+                __('reports.headers.unit_cost'),
+                __('reports.headers.stock_value'),
+            ],
             'rows' => $rows,
         ];
     }

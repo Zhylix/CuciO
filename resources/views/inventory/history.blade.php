@@ -4,13 +4,16 @@
 
 @section('content')
 <div class="space-y-4">
-    <div class="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between">
-        <div>
-            <h2 class="text-lg font-bold text-slate-900">{{ $inventoryItem->name }} ({{ $inventoryItem->sku }})</h2>
-            <p class="text-xs text-slate-500">
-                {{ __('inventory.current_stock') }}: <strong>{{ $inventoryItem->current_stock }} {{ $inventoryItem->unit }}</strong>
-                · {{ __('inventory.min_stock') }}: {{ $inventoryItem->min_stock }} {{ $inventoryItem->unit }}
-            </p>
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+            <x-image-thumb :src="$inventoryItem->image_url" :alt="$inventoryItem->name" size="h-14 w-14" />
+            <div>
+                <h2 class="text-lg font-bold text-slate-900">{{ $inventoryItem->name }} ({{ $inventoryItem->sku }})</h2>
+                <p class="text-xs text-slate-500">
+                    {{ __('inventory.current_stock') }}: <strong>{{ $inventoryItem->current_stock }} {{ $inventoryItem->unit }}</strong>
+                    · {{ __('inventory.min_stock') }}: {{ $inventoryItem->min_stock }} {{ $inventoryItem->unit }}
+                </p>
+            </div>
         </div>
         <a href="{{ route('inventory-items.index') }}" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium">{{ __('app.back') }}</a>
     </div>
@@ -31,7 +34,7 @@
             <tbody class="divide-y divide-slate-100">
                 @forelse($movements as $mov)
                     <tr>
-                        <td class="px-4 py-3 text-xs text-slate-500">{{ $mov->moved_at?->format('Y-m-d H:i') }}</td>
+                        <td class="px-4 py-3 text-xs text-slate-500">@wib($mov->moved_at, 'Y-m-d H:i')</td>
                         <td class="px-4 py-3">{{ __('inventory.movement_types.' . $mov->type) }}</td>
                         <td class="px-4 py-3 text-right font-semibold {{ $mov->quantity_change >= 0 ? 'text-emerald-600' : 'text-rose-600' }}">
                             {{ $mov->quantity_change >= 0 ? '+' : '' }}{{ $mov->quantity_change }}

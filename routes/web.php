@@ -3,6 +3,7 @@
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\TwoFactorController;
+use App\Http\Controllers\BusinessSettingController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseCategoryController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\InventoryItemController;
 use App\Http\Controllers\InventoryPurchaseController;
 use App\Http\Controllers\InventoryUsageController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\ServicePriceController;
@@ -38,6 +40,11 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/profile/password', [ProfileController::class, 'updatePassword'])
+        ->middleware('throttle:profile-password')
+        ->name('profile.password.update');
     Route::get('/security/two-factor', [TwoFactorController::class, 'settings'])->name('two-factor.settings');
     Route::post('/security/two-factor/enable', [TwoFactorController::class, 'enable'])->name('two-factor.enable');
     Route::post('/security/two-factor/disable', [TwoFactorController::class, 'disable'])->name('two-factor.disable');
@@ -91,4 +98,11 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/sync-status/sync-now', [SyncStatusController::class, 'syncNow'])->name('sync-status.sync-now');
     Route::post('/sync-status/rebuild', [SyncStatusController::class, 'rebuild'])->name('sync-status.rebuild');
     Route::post('/sync-status/retry/{uuid}', [SyncStatusController::class, 'retryFailed'])->name('sync-status.retry');
+
+    Route::get('/settings/business', [BusinessSettingController::class, 'edit'])->name('business-settings.edit');
+    Route::put('/settings/business', [BusinessSettingController::class, 'update'])->name('business-settings.update');
+
+    if (app()->isLocal()) {
+        Route::view('/design-system', 'design-system')->name('design-system');
+    }
 });

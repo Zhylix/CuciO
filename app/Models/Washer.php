@@ -34,10 +34,21 @@ class Washer extends Model
 
     public function calculateCommission(int $totalAmount): int
     {
-        if ($this->commission_type === 'fixed') {
-            return (int) $this->commission_value;
+        $safeTotal = max(0, $totalAmount);
+
+        if ($safeTotal === 0) {
+            return 0;
         }
 
-        return (int) round(($totalAmount * $this->commission_value) / 100);
+        if ($this->commission_type === 'fixed') {
+            $raw = max(0, (int) $this->commission_value);
+
+            return min($raw, $safeTotal);
+        }
+
+        $percentage = min(100, max(0, (int) $this->commission_value));
+        $raw = (int) round(($safeTotal * $percentage) / 100);
+
+        return min($raw, $safeTotal);
     }
 }

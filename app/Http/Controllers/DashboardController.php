@@ -34,13 +34,24 @@ class DashboardController extends Controller
             ->limit(8)
             ->get();
 
+        $unpaidCompletedStats = Transaction::query()
+            ->where('wash_status', 'completed')
+            ->where('payment_status', 'unpaid')
+            ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_amount), 0) as total_amount')
+            ->first();
+
+        $unpaidCompletedCount = (int) ($unpaidCompletedStats->total_count ?? 0);
+        $unpaidCompletedAmount = (int) ($unpaidCompletedStats->total_amount ?? 0);
+
         return view('dashboard', compact(
             'stats',
             'todayTransactions',
             'activeQueueCount',
             'lowStockItems',
             'pendingPriceRequests',
-            'recentTransactions'
+            'recentTransactions',
+            'unpaidCompletedCount',
+            'unpaidCompletedAmount'
         ));
     }
 }

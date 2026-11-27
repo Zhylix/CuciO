@@ -31,8 +31,9 @@ class StoreServicePriceRequest extends FormRequest
                     ->where('service_id', $this->input('service_id'))
                     ->whereNull('deleted_at'),
             ],
-            'price' => ['required', 'integer', 'min:0'],
+            'price' => ['required', 'integer', 'min:1'],
             'is_active' => ['nullable', 'boolean'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 }

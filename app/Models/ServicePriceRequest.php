@@ -14,6 +14,7 @@ class ServicePriceRequest extends Model
     protected $fillable = [
         'service_id',
         'vehicle_type_id',
+        'action',
         'requested_by',
         'current_price',
         'proposed_price',

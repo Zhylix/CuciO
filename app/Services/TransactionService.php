@@ -2,131 +2,625 @@
 
 namespace App\Services;
 
+use App\Exceptions\PaymentRequiredException;
 use App\Models\Customer;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Washer;
+use App\Rules\IndonesianPlateNumber;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class TransactionService
 {
+    private const MAX_INVOICE_RETRY_ATTEMPTS = 5;
+
+    private const WASH_STATUS_ORDER = [
+        'waiting' => 0,
+        'washing' => 1,
+        'ready' => 2,
+        'completed' => 3,
+    ];
+
     public function __construct(
         private readonly InventoryService $inventoryService
     ) {}
 
     public function create(array $data, User $cashier): Transaction
     {
-        return DB::transaction(function () use ($data, $cashier): Transaction {
-            $services = Service::whereIn('id', collect($data['items'])->pluck('service_id'))->get()->keyBy('id');
+        $washStatus = $data['wash_status'] ?? 'waiting';
+        $isPaid = ($data['payment_status'] ?? 'unpaid') === 'paid';
+        $allowUnpaidCompletion = (bool) ($data['allow_unpaid_completion'] ?? false);
+        $reason = isset($data['reason']) ? trim((string) $data['reason']) : null;
 
-            $subtotal = 0;
-            $lineItems = [];
+        if ($washStatus === 'completed' && ! $isPaid) {
+            $this->authorizeAndValidateUnpaidCompletion(
+                actor: $cashier,
+                transaction: null,
+                allowUnpaidCompletion: $allowUnpaidCompletion,
+                reason: $reason
+            );
+        }
 
-            foreach ($data['items'] as $row) {
-                $service = $services->get($row['service_id']);
-                if (! $service) {
-                    continue;
+        $attempt = 0;
+
+        while (true) {
+            $attempt++;
+
+            try {
+                return DB::transaction(function () use ($data, $cashier, $washStatus, $isPaid, $allowUnpaidCompletion, $reason): Transaction {
+                    $services = Service::whereIn('id', collect($data['items'])->pluck('service_id'))->get()->keyBy('id');
+
+                    $subtotal = 0;
+                    $lineItems = [];
+
+                    foreach ($data['items'] as $row) {
+                        $service = $services->get($row['service_id']);
+                        if (! $service) {
+                            continue;
+                        }
+
+                        $qty = max(1, (int) ($row['quantity'] ?? 1));
+                        $vehicleTypeId = isset($data['vehicle_type_id']) ? (int) $data['vehicle_type_id'] : null;
+                        $unitPrice = $this->resolveValidatedServicePrice($service, $vehicleTypeId);
+                        $lineSubtotal = $unitPrice * $qty;
+                        $subtotal += $lineSubtotal;
+
+                        $lineItems[] = [
+                            'service_id' => $service->id,
+                            'washer_id' => $row['washer_id'] ?? ($data['washer_id'] ?? null),
+                            'service_name' => $service->name,
+                            'unit_price' => $unitPrice,
+                            'quantity' => $qty,
+                            'subtotal' => $lineSubtotal,
+                        ];
+                    }
+
+                    $discount = min($subtotal, max(0, (int) ($data['discount_amount'] ?? 0)));
+                    $discountReason = isset($data['discount_reason']) ? trim((string) $data['discount_reason']) : null;
+                    $this->authorizeAndValidateDiscount($cashier, $subtotal, $discount, $discountReason);
+                    $discountApprovedBy = ($discount > 0 && $cashier->hasAnyRole(['owner', 'manager'])) ? $cashier->id : null;
+                    $totalAmount = max(0, $subtotal - $discount);
+
+                    $washer = ! empty($data['washer_id']) ? Washer::find($data['washer_id']) : null;
+                    [$lineItems, $commission] = $this->allocateDiscountsAndCommissions(
+                        $lineItems,
+                        $subtotal,
+                        $discount,
+                        $totalAmount
+                    );
+
+                    $now = now();
+                    $normalizedPlate = IndonesianPlateNumber::normalize((string) $data['plate_number']) ?? strtoupper(trim($data['plate_number']));
+
+                    $customerId = $data['customer_id'] ?? null;
+                    if (empty($customerId) && ! empty($data['save_as_customer'])) {
+                        $customer = Customer::firstOrCreate(
+                            ['plate_number' => $normalizedPlate],
+                            [
+                                'name' => ! empty($data['customer_name']) ? trim((string) $data['customer_name']) : $normalizedPlate,
+                                'phone' => ! empty($data['customer_phone']) ? trim((string) $data['customer_phone']) : null,
+                                'vehicle_type_id' => $data['vehicle_type_id'] ?? null,
+                                'visit_count' => 0,
+                            ]
+                        );
+                        $customerId = $customer->id;
+                    }
+
+                    $transaction = Transaction::create([
+                        'invoice_number' => $this->generateInvoiceNumber(),
+                        'customer_id' => $customerId,
+                        'customer_name' => $data['customer_name'] ?? null,
+                        'plate_number' => $normalizedPlate,
+                        'vehicle_type_id' => $data['vehicle_type_id'] ?? null,
+                        'washer_id' => $washer?->id,
+                        'cashier_id' => $cashier->id,
+                        'wash_status' => $washStatus,
+                        'payment_status' => $isPaid ? 'paid' : 'unpaid',
+                        'payment_method' => $data['payment_method'] ?? 'cash',
+                        'subtotal' => $subtotal,
+                        'discount_amount' => $discount,
+                        'discount_reason' => $discount > 0 ? $discountReason : null,
+                        'discount_approved_by' => $discountApprovedBy,
+                        'total_amount' => $totalAmount,
+                        'washer_commission' => $commission,
+                        'stock_deducted' => false,
+                        'notes' => $data['notes'] ?? null,
+                        'transaction_at' => $now,
+                        'paid_at' => $isPaid ? $now : null,
+                        'completed_at' => $washStatus === 'completed' ? $now : null,
+                    ]);
+
+                    foreach ($lineItems as $item) {
+                        $transaction->items()->create($item);
+                    }
+
+                    if ($transaction->customer_id) {
+                        Customer::whereKey($transaction->customer_id)->increment('visit_count');
+                    }
+
+                    $this->inventoryService->deductForTransaction($transaction, $cashier);
+
+                    if ($washStatus === 'completed' && ! $isPaid && $allowUnpaidCompletion) {
+                        $this->logUnpaidCompletionOverride($transaction, $cashier, (string) $reason);
+                    }
+
+                    if ($subtotal > 0 && $discount > (int) floor($subtotal * 0.20)) {
+                        $this->logDiscountOverride($transaction, $cashier, $subtotal, $discount, (string) $discountReason);
+                    }
+
+                    return $transaction->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
+                });
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= self::MAX_INVOICE_RETRY_ATTEMPTS) {
+                    throw $e;
                 }
-
-                $qty = max(1, (int) ($row['quantity'] ?? 1));
-                $unitPrice = $service->priceForVehicleType(
-                    isset($data['vehicle_type_id']) ? (int) $data['vehicle_type_id'] : null
-                );
-                $lineSubtotal = $unitPrice * $qty;
-                $subtotal += $lineSubtotal;
-
-                $lineItems[] = [
-                    'service_id' => $service->id,
-                    'washer_id' => $row['washer_id'] ?? ($data['washer_id'] ?? null),
-                    'service_name' => $service->name,
-                    'unit_price' => $unitPrice,
-                    'quantity' => $qty,
-                    'subtotal' => $lineSubtotal,
-                ];
             }
+        }
+    }
 
-            $discount = min($subtotal, max(0, (int) ($data['discount_amount'] ?? 0)));
-            $totalAmount = max(0, $subtotal - $discount);
+    public function updateWashStatus(
+        Transaction $transaction,
+        string $status,
+        ?User $actor = null,
+        bool $allowUnpaidCompletion = false,
+        ?string $reason = null
+    ): Transaction {
+        $reason = $reason !== null ? trim($reason) : null;
 
-            $washer = ! empty($data['washer_id']) ? Washer::find($data['washer_id']) : null;
-            $commission = $washer ? $washer->calculateCommission($totalAmount) : 0;
-
-            $isPaid = ($data['payment_status'] ?? 'unpaid') === 'paid';
-            $now = now();
-
-            $transaction = Transaction::create([
-                'invoice_number' => $this->generateInvoiceNumber(),
-                'customer_id' => $data['customer_id'] ?? null,
-                'customer_name' => $data['customer_name'] ?? null,
-                'plate_number' => strtoupper(trim($data['plate_number'])),
-                'vehicle_type_id' => $data['vehicle_type_id'] ?? null,
-                'washer_id' => $washer?->id,
-                'cashier_id' => $cashier->id,
-                'wash_status' => $data['wash_status'] ?? 'waiting',
-                'payment_status' => $isPaid ? 'paid' : 'unpaid',
-                'payment_method' => $data['payment_method'] ?? 'cash',
-                'subtotal' => $subtotal,
-                'discount_amount' => $discount,
-                'total_amount' => $totalAmount,
-                'washer_commission' => $commission,
-                'stock_deducted' => false,
-                'notes' => $data['notes'] ?? null,
-                'transaction_at' => $now,
-                'paid_at' => $isPaid ? $now : null,
-                'completed_at' => ($data['wash_status'] ?? 'waiting') === 'completed' ? $now : null,
+        if (! array_key_exists($status, self::WASH_STATUS_ORDER)) {
+            throw ValidationException::withMessages([
+                'wash_status' => 'Status cuci tidak valid.',
             ]);
+        }
 
-            foreach ($lineItems as $item) {
-                $transaction->items()->create($item);
+        $currentOrder = self::WASH_STATUS_ORDER[$transaction->wash_status] ?? 0;
+        $nextOrder = self::WASH_STATUS_ORDER[$status];
+        $isBackwardTransition = $nextOrder < $currentOrder;
+
+        if ($isBackwardTransition) {
+            if (! $actor || ! $actor->hasAnyRole(['owner', 'manager'])) {
+                throw new AuthorizationException('Hanya Manager atau Owner yang dapat memundurkan status cuci.');
             }
 
-            if ($transaction->customer_id) {
-                Customer::whereKey($transaction->customer_id)->increment('visit_count');
+            if ($reason === null || mb_strlen($reason) < 5) {
+                throw ValidationException::withMessages([
+                    'reason' => 'Alasan pengembalian status cuci wajib diisi minimal 5 karakter.',
+                ]);
+            }
+        }
+
+        $isTransitionToCompletedUnpaid = $status === 'completed' && $transaction->payment_status !== 'paid';
+
+        if ($isTransitionToCompletedUnpaid) {
+            $this->authorizeAndValidateUnpaidCompletion(
+                actor: $actor,
+                transaction: $transaction,
+                allowUnpaidCompletion: $allowUnpaidCompletion,
+                reason: $reason
+            );
+        }
+
+        return DB::transaction(function () use ($transaction, $status, $actor, $isBackwardTransition, $isTransitionToCompletedUnpaid, $allowUnpaidCompletion, $reason): Transaction {
+            $lockedTx = Transaction::lockForUpdate()->findOrFail($transaction->id);
+            $previousStatus = $lockedTx->wash_status;
+
+            $payload = ['wash_status' => $status];
+
+            if ($status === 'completed' && ! $lockedTx->completed_at) {
+                $payload['completed_at'] = now();
             }
 
-            $this->inventoryService->deductForTransaction($transaction, $cashier);
+            $lockedTx->update($payload);
 
-            return $transaction->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
+            if ($isBackwardTransition) {
+                activity()
+                    ->performedOn($lockedTx)
+                    ->causedBy($actor)
+                    ->withProperties([
+                        'invoice_number' => $lockedTx->invoice_number,
+                        'from_status' => $previousStatus,
+                        'to_status' => $status,
+                        'reason' => $reason,
+                    ])
+                    ->log('wash_status_reverted');
+            }
+
+            if ($isTransitionToCompletedUnpaid && $allowUnpaidCompletion && $actor) {
+                $this->logUnpaidCompletionOverride($lockedTx, $actor, (string) $reason);
+            }
+
+            return $lockedTx->refresh();
         });
     }
 
-    public function updateWashStatus(Transaction $transaction, string $status): Transaction
-    {
-        $payload = ['wash_status' => $status];
+    public function markPaid(
+        Transaction $transaction,
+        ?string $paymentMethod = null,
+        ?User $actor = null,
+        ?string $reason = null
+    ): Transaction {
+        $cleanReason = $reason !== null ? trim($reason) : null;
 
-        if ($status === 'completed' && ! $transaction->completed_at) {
-            $payload['completed_at'] = now();
+        return DB::transaction(function () use ($transaction, $paymentMethod, $actor, $cleanReason): Transaction {
+            $lockedTx = Transaction::lockForUpdate()->findOrFail($transaction->id);
+
+            if ($lockedTx->payment_status === 'paid') {
+                $isMethodChange = $paymentMethod !== null && $paymentMethod !== $lockedTx->payment_method;
+
+                if (! $isMethodChange) {
+                    throw ValidationException::withMessages([
+                        'payment_status' => 'Transaksi ini sudah dibayar dan tidak dapat ditandai lunas ulang.',
+                    ]);
+                }
+
+                if (! $actor || ! $actor->hasAnyRole(['owner', 'manager'])) {
+                    throw new AuthorizationException('Hanya Manager atau Owner yang dapat mengubah metode pembayaran setelah lunas.');
+                }
+
+                if ($cleanReason === null || mb_strlen($cleanReason) < 5) {
+                    throw ValidationException::withMessages([
+                        'reason' => 'Alasan perubahan metode pembayaran wajib diisi minimal 5 karakter.',
+                    ]);
+                }
+
+                $oldMethod = $lockedTx->payment_method;
+                $lockedTx->update([
+                    'payment_method' => $paymentMethod,
+                ]);
+
+                activity()
+                    ->performedOn($lockedTx)
+                    ->causedBy($actor)
+                    ->withProperties([
+                        'invoice_number' => $lockedTx->invoice_number,
+                        'old_payment_method' => $oldMethod,
+                        'new_payment_method' => $paymentMethod,
+                        'changed_by' => $actor->id,
+                        'changed_at' => now()->toIso8601String(),
+                        'reason' => $cleanReason,
+                    ])
+                    ->log('payment_method_changed');
+
+                return $lockedTx->refresh();
+            }
+
+            $lockedTx->update([
+                'payment_status' => 'paid',
+                'payment_method' => $paymentMethod ?? $lockedTx->payment_method,
+                'paid_at' => $lockedTx->paid_at ?? now(),
+            ]);
+
+            return $lockedTx->refresh();
+        });
+    }
+
+    public function delete(Transaction $transaction, ?User $actor = null, ?string $reason = null): void
+    {
+        $cleanReason = $reason !== null ? trim($reason) : '';
+        if (mb_strlen($cleanReason) < 5) {
+            throw ValidationException::withMessages([
+                'reason' => 'Alasan pembatalan (void) transaksi wajib diisi minimal 5 karakter.',
+            ]);
         }
 
-        $transaction->update($payload);
+        DB::transaction(function () use ($transaction, $actor, $cleanReason): void {
+            $lockedTx = Transaction::withTrashed()
+                ->lockForUpdate()
+                ->findOrFail($transaction->id);
 
-        return $transaction->refresh();
+            // Idempotent guard: prevent double void
+            if ($lockedTx->voided_at !== null || $lockedTx->trashed()) {
+                return;
+            }
+
+            if ($lockedTx->payment_status === 'paid' && $actor && ! $actor->hasAnyRole(['owner', 'manager'])) {
+                throw new AuthorizationException('Hanya Manager atau Owner yang dapat membatalkan transaksi yang sudah dibayar.');
+            }
+
+            if ($lockedTx->stock_deducted) {
+                $this->inventoryService->restoreForVoidedTransaction($lockedTx, $actor, $cleanReason);
+            }
+
+            if ($lockedTx->customer_id) {
+                Customer::whereKey($lockedTx->customer_id)
+                    ->where('visit_count', '>', 0)
+                    ->decrement('visit_count');
+            }
+
+            $lockedTx->update([
+                'stock_deducted' => false,
+                'voided_at' => now(),
+                'voided_by' => $actor?->id,
+                'void_reason' => $cleanReason,
+            ]);
+
+            $lockedTx->delete();
+
+            activity()
+                ->performedOn($lockedTx)
+                ->causedBy($actor)
+                ->withProperties([
+                    'invoice_number' => $lockedTx->invoice_number,
+                    'total_amount' => $lockedTx->total_amount,
+                    'payment_status' => $lockedTx->payment_status,
+                    'reason' => $cleanReason,
+                ])
+                ->log('transaction_voided');
+        });
     }
 
-    public function markPaid(Transaction $transaction, ?string $paymentMethod = null): Transaction
+    /**
+     * Generate a daily sequential invoice number using atomic row locking
+     * on invoice_sequences (Opsi A), keyed by business date in Asia/Jakarta.
+     */
+    protected function generateInvoiceNumber(): string
     {
-        $transaction->update([
-            'payment_status' => 'paid',
-            'payment_method' => $paymentMethod ?? $transaction->payment_method,
-            'paid_at' => $transaction->paid_at ?? now(),
-        ]);
+        $jakartaNow = now('Asia/Jakarta');
+        $businessDate = $jakartaNow->toDateString();
+        $datePrefix = $jakartaNow->format('Ymd');
 
-        return $transaction->refresh();
+        $sequence = DB::table('invoice_sequences')
+            ->where('date', $businessDate)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $sequence) {
+            $existingMax = $this->findMaxSequenceForDatePrefix($datePrefix);
+
+            DB::table('invoice_sequences')->insertOrIgnore([
+                'date' => $businessDate,
+                'last_number' => $existingMax,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $sequence = DB::table('invoice_sequences')
+                ->where('date', $businessDate)
+                ->lockForUpdate()
+                ->first();
+        }
+
+        $nextNumber = ((int) ($sequence->last_number ?? 0)) + 1;
+
+        DB::table('invoice_sequences')
+            ->where('date', $businessDate)
+            ->update([
+                'last_number' => $nextNumber,
+                'updated_at' => now(),
+            ]);
+
+        return sprintf('INV-%s-%04d', $datePrefix, $nextNumber);
     }
 
-    public function delete(Transaction $transaction): void
+    private function findMaxSequenceForDatePrefix(string $datePrefix): int
     {
-        $transaction->delete();
+        $prefix = "INV-{$datePrefix}-";
+
+        $invoices = Transaction::withTrashed()
+            ->where('invoice_number', 'like', $prefix . '%')
+            ->pluck('invoice_number');
+
+        $max = 0;
+        foreach ($invoices as $invoice) {
+            if (preg_match('/^INV-\d{8}-(\d+)$/', (string) $invoice, $matches)) {
+                $max = max($max, (int) $matches[1]);
+            }
+        }
+
+        return $max;
     }
 
-    private function generateInvoiceNumber(): string
-    {
-        $datePrefix = now()->format('Ymd');
-        $countToday = Transaction::withTrashed()
-            ->whereDate('transaction_at', now()->toDateString())
-            ->count() + 1;
+    private function authorizeAndValidateUnpaidCompletion(
+        ?User $actor,
+        ?Transaction $transaction,
+        bool $allowUnpaidCompletion,
+        ?string $reason
+    ): void {
+        if (! $allowUnpaidCompletion) {
+            throw new PaymentRequiredException($transaction ?? new Transaction());
+        }
 
-        return sprintf('INV-%s-%04d', $datePrefix, $countToday);
+        if (! $actor) {
+            throw new AuthorizationException(__('app.unauthorized'));
+        }
+
+        if ($transaction) {
+            Gate::forUser($actor)->authorize('completeUnpaid', $transaction);
+        } elseif (! $actor->hasAnyRole(['owner', 'manager'])) {
+            throw new AuthorizationException(__('app.unauthorized'));
+        }
+
+        if ($reason === null || $reason === '') {
+            throw ValidationException::withMessages([
+                'reason' => __('pos.unpaid_completion_reason_required'),
+            ]);
+        }
+    }
+
+    /**
+     * Allocate transaction discount proportionally across items and compute per-item
+     * washer commission using the effective washer (item washer_id, fallback to tx washer_id).
+     *
+     * @return array{0: array<int, array<string, mixed>>, 1: int}
+     */
+    private function allocateDiscountsAndCommissions(
+        array $lineItems,
+        int $subtotal,
+        int $discount,
+        int $totalAmount
+    ): array {
+        $count = count($lineItems);
+        if ($count === 0) {
+            return [$lineItems, 0];
+        }
+
+        // 1. Proportional discount allocation (remainder on last item so sum(net) === totalAmount)
+        $allocatedDiscount = 0;
+        foreach ($lineItems as $idx => &$item) {
+            if ($subtotal <= 0 || $discount <= 0) {
+                $itemNet = (int) $item['subtotal'];
+            } elseif ($idx === $count - 1) {
+                $itemNet = max(0, (int) $item['subtotal'] - ($discount - $allocatedDiscount));
+            } else {
+                $itemDiscount = (int) floor(((int) $item['subtotal'] / $subtotal) * $discount);
+                $allocatedDiscount += $itemDiscount;
+                $itemNet = max(0, (int) $item['subtotal'] - $itemDiscount);
+            }
+            $item['_net_amount'] = $itemNet;
+            $item['commission_amount'] = 0;
+        }
+        unset($item);
+
+        // 2. Group net amounts by effective washer_id and calculate commission per washer
+        $washerIds = collect($lineItems)->pluck('washer_id')->filter()->unique()->values();
+        $washers = Washer::whereIn('id', $washerIds)->get()->keyBy('id');
+
+        $indicesByWasher = [];
+        foreach ($lineItems as $idx => $item) {
+            if (! empty($item['washer_id'])) {
+                $indicesByWasher[(int) $item['washer_id']][] = $idx;
+            }
+        }
+
+        $totalCommission = 0;
+        foreach ($indicesByWasher as $wId => $indices) {
+            $washerModel = $washers->get($wId);
+            if (! $washerModel) {
+                continue;
+            }
+
+            $washerNetTotal = 0;
+            foreach ($indices as $idx) {
+                $washerNetTotal += $lineItems[$idx]['_net_amount'];
+            }
+
+            $washerCommission = $washerModel->calculateCommission($washerNetTotal);
+            $totalCommission += $washerCommission;
+
+            // Allocate washer's commission proportionally across its items
+            $allocatedComm = 0;
+            $itemCountForWasher = count($indices);
+            foreach ($indices as $pos => $idx) {
+                if ($washerNetTotal <= 0 || $washerCommission <= 0) {
+                    $lineItems[$idx]['commission_amount'] = 0;
+                } elseif ($pos === $itemCountForWasher - 1) {
+                    $lineItems[$idx]['commission_amount'] = max(0, $washerCommission - $allocatedComm);
+                } else {
+                    $part = (int) floor(($lineItems[$idx]['_net_amount'] / $washerNetTotal) * $washerCommission);
+                    $allocatedComm += $part;
+                    $lineItems[$idx]['commission_amount'] = $part;
+                }
+            }
+        }
+
+        foreach ($lineItems as &$item) {
+            unset($item['_net_amount']);
+        }
+        unset($item);
+
+        return [$lineItems, min($totalAmount, max(0, $totalCommission))];
+    }
+
+    private function resolveValidatedServicePrice(Service $service, ?int $vehicleTypeId): int
+    {
+        if (! $service->is_active) {
+            throw ValidationException::withMessages([
+                'items' => "Layanan {$service->name} tidak aktif.",
+            ]);
+        }
+
+        if ($vehicleTypeId !== null) {
+            $explicitPrice = $service->servicePrices()
+                ->where('vehicle_type_id', $vehicleTypeId)
+                ->first();
+
+            if ($explicitPrice) {
+                if (! $explicitPrice->is_active || (int) $explicitPrice->price <= 0) {
+                    throw ValidationException::withMessages([
+                        'items' => "Tarif layanan {$service->name} untuk jenis kendaraan terpilih tidak aktif atau tidak valid.",
+                    ]);
+                }
+
+                return (int) $explicitPrice->price;
+            }
+        }
+
+        $price = (int) $service->price;
+        if ($price <= 0) {
+            throw ValidationException::withMessages([
+                'items' => "Harga layanan {$service->name} tidak valid.",
+            ]);
+        }
+
+        return $price;
+    }
+
+    private function authorizeAndValidateDiscount(
+        User $actor,
+        int $subtotal,
+        int $discount,
+        ?string $reason
+    ): void {
+        if ($subtotal <= 0 || $discount <= 0) {
+            return;
+        }
+
+        if ($reason === null || mb_strlen($reason) < 5) {
+            throw ValidationException::withMessages([
+                'discount_reason' => 'Alasan diskon wajib diisi minimal 5 karakter.',
+            ]);
+        }
+
+        $cashierMax = (int) floor($subtotal * 0.20);
+
+        if ($discount >= $subtotal && ! $actor->isOwner()) {
+            throw ValidationException::withMessages([
+                'discount_amount' => 'Diskon 100% hanya dapat diberikan oleh Owner.',
+            ]);
+        }
+
+        if ($discount > $cashierMax && ! $actor->hasAnyRole(['owner', 'manager'])) {
+            throw ValidationException::withMessages([
+                'discount_amount' => 'Diskon melebihi batas maksimal kasir (20% dari subtotal) dan memerlukan persetujuan Manager/Owner.',
+            ]);
+        }
+    }
+
+    private function logDiscountOverride(
+        Transaction $transaction,
+        User $actor,
+        int $subtotal,
+        int $discount,
+        string $reason
+    ): void {
+        activity()
+            ->performedOn($transaction)
+            ->causedBy($actor)
+            ->withProperties([
+                'invoice_number' => $transaction->invoice_number,
+                'subtotal' => $subtotal,
+                'discount_amount' => $discount,
+                'reason' => $reason,
+            ])
+            ->log('discount_override');
+    }
+
+    private function logUnpaidCompletionOverride(Transaction $transaction, User $actor, string $reason): void
+    {
+        activity()
+            ->performedOn($transaction)
+            ->causedBy($actor)
+            ->withProperties([
+                'invoice_number' => $transaction->invoice_number,
+                'total_amount' => $transaction->total_amount,
+                'payment_status' => $transaction->payment_status,
+                'reason' => $reason,
+            ])
+            ->log('completed_unpaid_override');
     }
 }

@@ -1,40 +1,44 @@
 @extends('layouts.app')
 
-@section('title', 'Two-Factor Authentication (2FA)')
+@section('title', __('auth.two_factor_title'))
 
 @section('content')
-<div class="max-w-lg bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-    <div>
-        <h2 class="text-lg font-bold text-slate-900">Two-Factor Authentication (Owner)</h2>
-        <p class="text-xs text-slate-500 mt-1">Optional TOTP authentication via Google Authenticator / Authy.</p>
-    </div>
+<div class="max-w-lg">
+    <x-card :title="__('auth.two_factor_owner_heading')" :subtitle="__('auth.two_factor_subtitle')">
+        <div class="space-y-5">
+            @if($user->hasTwoFactorEnabled())
+                <x-alert variant="success">
+                    {{ __('auth.two_factor_enabled_status') }} <strong>{{ __('auth.two_factor_enabled_badge') }}</strong>.
+                </x-alert>
+                <form action="{{ route('two-factor.disable') }}" method="POST">
+                    @csrf
+                    <x-button type="submit" variant="danger">{{ __('auth.two_factor_disable') }}</x-button>
+                </form>
+            @else
+                <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-4 space-y-3 text-sm">
+                    <div class="text-slate-700 font-medium">{{ __('auth.two_factor_step_scan') }}</div>
+                    @if(!empty($qrCodeSvg))
+                        <div class="flex justify-center py-2">
+                            <div class="inline-block rounded-xl bg-white p-3 border border-slate-200 shadow-xs">
+                                {!! $qrCodeSvg !!}
+                            </div>
+                        </div>
+                    @endif
+                    <div class="text-xs text-slate-500">{{ __('auth.two_factor_manual_key') }}</div>
+                    <div class="font-mono font-bold text-base tracking-widest bg-white border border-slate-200 rounded-lg px-3 py-2 text-center select-all">
+                        {{ $pendingSecret }}
+                    </div>
+                </div>
 
-    @if($user->hasTwoFactorEnabled())
-        <div class="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800">
-            2FA is currently <strong>Enabled</strong>.
+                <form action="{{ route('two-factor.enable') }}" method="POST" class="space-y-4">
+                    @csrf
+                    <x-input name="code" :label="__('auth.two_factor_step_confirm')"
+                             maxlength="6" required placeholder="123456"
+                             class="font-mono tracking-widest" />
+                    <x-button type="submit">{{ __('auth.two_factor_enable') }}</x-button>
+                </form>
+            @endif
         </div>
-        <form action="{{ route('two-factor.disable') }}" method="POST">
-            @csrf
-            <button type="submit" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-sm font-medium">Disable 2FA</button>
-        </form>
-    @else
-        <div class="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-2 text-sm">
-            <div>1. Add this secret key to your authenticator app:</div>
-            <div class="font-mono font-bold text-base tracking-widest bg-white border border-slate-300 rounded px-3 py-2 text-center">
-                {{ $pendingSecret }}
-            </div>
-            <div class="text-xs text-slate-500 break-all">URI: {{ $provisioningUri }}</div>
-        </div>
-
-        <form action="{{ route('two-factor.enable') }}" method="POST" class="space-y-3">
-            @csrf
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">2. Enter 6-digit code to confirm *</label>
-                <input type="text" name="code" maxlength="6" required placeholder="123456"
-                       class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tracking-widest">
-            </div>
-            <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 text-white text-sm font-medium">Enable 2FA</button>
-        </form>
-    @endif
+    </x-card>
 </div>
 @endsection

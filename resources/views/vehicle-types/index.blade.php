@@ -4,55 +4,49 @@
 
 @section('content')
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.create') }}</h2>
+    <x-card :title="__('app.create')">
         <form action="{{ route('vehicle-types.store') }}" method="POST" class="space-y-3">
             @csrf
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.name') }} *</label>
-                <input type="text" name="name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.code') }} *</label>
-                <input type="text" name="code" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.description') }}</label>
-                <input type="text" name="description" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 text-white text-sm font-medium">{{ __('app.save') }}</button>
+            <x-input name="name" :label="__('app.name')" :value="old('name')" required />
+            <x-input name="code" :label="__('app.code')" :value="old('code')" class="uppercase font-mono" required />
+            <x-input name="description" :label="__('app.description')" :value="old('description')" />
+            <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
         </form>
-    </div>
+    </x-card>
 
-    <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table class="w-full text-sm text-left">
-            <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+    <div class="lg:col-span-2">
+        <x-table>
+            <thead>
                 <tr>
-                    <th class="px-4 py-3">{{ __('app.code') }}</th>
-                    <th class="px-4 py-3">{{ __('app.name') }}</th>
-                    <th class="px-4 py-3">{{ __('app.description') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('app.actions') }}</th>
+                    <th>{{ __('app.code') }}</th>
+                    <th>{{ __('app.name') }}</th>
+                    <th>{{ __('app.description') }}</th>
+                    <th class="text-right">{{ __('app.actions') }}</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($vehicleTypes as $vt)
                     <tr>
-                        <td class="px-4 py-3 font-mono text-xs">{{ $vt->code }}</td>
-                        <td class="px-4 py-3 font-medium">{{ $vt->name }}</td>
-                        <td class="px-4 py-3 text-slate-500">{{ $vt->description ?? '-' }}</td>
-                        <td class="px-4 py-3 text-right">
-                            <form action="{{ route('vehicle-types.destroy', $vt) }}" method="POST" onsubmit="return confirm('{{ __('app.confirm_delete') }}')">
+                        <td class="font-mono text-xs text-slate-600">{{ $vt->code }}</td>
+                        <td class="font-medium text-slate-900">{{ $vt->name }}</td>
+                        <td class="text-slate-500">{{ $vt->description ?? '-' }}</td>
+                        <td class="text-right">
+                            <form action="{{ route('vehicle-types.destroy', $vt) }}" method="POST" data-confirm="{{ __('app.confirm_delete') }}">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="text-xs text-rose-600 hover:underline">{{ __('app.delete') }}</button>
+                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                             </form>
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
+                    <tr>
+                        <td colspan="4">
+                            <x-empty-state icon="truck" :title="__('app.no_data')" />
+                        </td>
+                    </tr>
                 @endforelse
             </tbody>
-        </table>
+        </x-table>
     </div>
 </div>
 @endsection

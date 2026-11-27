@@ -113,6 +113,7 @@ class RupiahFormatTest extends TestCase
             'payment_status' => 'paid',
             'payment_method' => 'cash',
             'discount_amount' => 'Rp 5.000',
+            'discount_reason' => 'Diskon promo pembukaan',
             'items' => [
                 ['service_id' => $service->id, 'quantity' => 1],
             ],

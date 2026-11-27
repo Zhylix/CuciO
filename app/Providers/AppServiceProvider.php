@@ -15,6 +15,11 @@ use App\Observers\TransactionObserver;
 use App\Services\Sheets\GoogleSheetsClient;
 use App\Services\Sheets\NullSheetsClient;
 use App\Services\Sheets\SheetsClientInterface;
+use App\Support\DateTimeHelper;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -37,5 +42,13 @@ class AppServiceProvider extends ServiceProvider
         InventoryPurchase::observe(InventoryPurchaseObserver::class);
         InventoryUsage::observe(InventoryUsageObserver::class);
         InventoryItem::observe(InventoryItemObserver::class);
+
+        Blade::directive('wib', function (string $expression): string {
+            return "<?php echo e(\\" . DateTimeHelper::class . "::formatDisplay({$expression})); ?>";
+        });
+
+        RateLimiter::for('profile-password', function (Request $request) {
+            return Limit::perMinute(5)->by($request->user()?->id ?: $request->ip());
+        });
     }
 }

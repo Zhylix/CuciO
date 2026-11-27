@@ -26,6 +26,8 @@ class Transaction extends Model
         'payment_method',
         'subtotal',
         'discount_amount',
+        'discount_reason',
+        'discount_approved_by',
         'total_amount',
         'washer_commission',
         'stock_deducted',
@@ -33,6 +35,9 @@ class Transaction extends Model
         'transaction_at',
         'paid_at',
         'completed_at',
+        'voided_at',
+        'voided_by',
+        'void_reason',
         'sheet_row_id',
     ];
 
@@ -47,6 +52,7 @@ class Transaction extends Model
             'transaction_at' => 'datetime',
             'paid_at' => 'datetime',
             'completed_at' => 'datetime',
+            'voided_at' => 'datetime',
         ];
     }
 
@@ -68,6 +74,16 @@ class Transaction extends Model
     public function cashier(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cashier_id');
+    }
+
+    public function discountApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'discount_approved_by');
+    }
+
+    public function voider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
     }
 
     public function items(): HasMany

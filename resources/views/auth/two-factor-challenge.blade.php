@@ -3,27 +3,31 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>2FA Verification — {{ __('app.app_name') }}</title>
+    <title>{{ __('auth.two_factor_challenge_title') }} — {{ __('app.app_name') }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css'])
 </head>
-<body class="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-    <div class="w-full max-w-sm bg-white rounded-2xl shadow-sm border border-slate-200 p-8 space-y-4">
-        <h1 class="text-lg font-bold text-slate-900">Two-Factor Verification</h1>
-        <p class="text-xs text-slate-500">Enter the 6-digit code from your authenticator app.</p>
+<body class="min-h-screen bg-surface-muted flex items-center justify-center p-4 antialiased">
+    <div class="w-full max-w-sm bg-surface rounded-2xl shadow-xs border border-slate-200/80 p-8 space-y-5">
+        <div>
+            <div class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 mb-3">
+                <x-icon name="shield-check" class="w-5 h-5" />
+            </div>
+            <h1 class="text-lg font-bold text-slate-900 tracking-tight">{{ __('auth.two_factor_challenge_heading') }}</h1>
+            <p class="text-xs text-slate-500 mt-1">{{ __('auth.two_factor_challenge_subtitle') }}</p>
+        </div>
 
         @if($errors->any())
-            <div class="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
-                {{ $errors->first() }}
-            </div>
+            <x-alert variant="danger">{{ $errors->first() }}</x-alert>
         @endif
 
         <form action="{{ route('two-factor.verify') }}" method="POST" class="space-y-4">
             @csrf
-            <input type="text" name="code" maxlength="6" required autofocus placeholder="000000"
-                   class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-center font-mono text-lg tracking-widest">
-            <button type="submit" class="w-full rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold py-2.5 text-sm">
-                Verify
-            </button>
+            <x-input name="code" maxlength="6" required autofocus placeholder="000000"
+                     class="text-center font-mono text-lg tracking-widest py-2.5" />
+            <x-button type="submit" class="w-full py-2.5">{{ __('auth.two_factor_verify') }}</x-button>
         </form>
     </div>
 </body>

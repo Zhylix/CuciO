@@ -23,6 +23,7 @@ return [
     'stock_after' => 'Stock After',
     'moved_at' => 'Movement Date',
     'recipe' => 'Consumable Recipe',
+    'no_recipe_badge' => 'No recipe yet',
     'quantity_used' => 'Qty Used per Service',
     'contact_person' => 'Contact Person',
     'address' => 'Address',

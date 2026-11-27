@@ -23,6 +23,7 @@ return [
     'stock_after' => 'Stok Sesudah',
     'moved_at' => 'Tanggal Mutasi',
     'recipe' => 'Resep Pemakaian Bahan',
+    'no_recipe_badge' => 'Belum ada resep',
     'quantity_used' => 'Jml Dipakai per Layanan',
     'contact_person' => 'Narahubung',
     'address' => 'Alamat',

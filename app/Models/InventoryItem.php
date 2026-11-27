@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Models\Concerns\HasImage;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class InventoryItem extends Model
 {
-    use Auditable, HasFactory, SoftDeletes;
+    use Auditable, HasFactory, HasImage, SoftDeletes;
 
     protected $fillable = [
         'sku',
@@ -21,6 +22,7 @@ class InventoryItem extends Model
         'min_stock',
         'unit_cost',
         'supplier_id',
+        'image_path',
         'is_active',
         'sheet_row_id',
     ];

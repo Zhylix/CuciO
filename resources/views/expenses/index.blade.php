@@ -5,121 +5,124 @@
 @section('content')
 <div class="space-y-4">
     <!-- Filter & Total -->
-    <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-end justify-between gap-4">
-        <form method="GET" class="flex flex-wrap gap-3 items-end">
-            <div>
-                <label class="block text-xs text-slate-500 mb-1">{{ __('app.date') }} (From)</label>
-                <input type="date" name="date_from" value="{{ request('date_from') }}" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-500 mb-1">{{ __('app.date') }} (To)</label>
-                <input type="date" name="date_to" value="{{ request('date_to') }}" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-500 mb-1">{{ __('nav.expense_categories') }}</label>
-                <select name="expense_category_id" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+    <x-card>
+        <div class="flex flex-wrap items-end justify-between gap-4">
+            <form method="GET" class="flex flex-wrap gap-3 items-end">
+                <x-input name="date_from" type="date" :label="__('app.date') . ' (From)'" :value="request('date_from')" />
+                <x-input name="date_to" type="date" :label="__('app.date') . ' (To)'" :value="request('date_to')" />
+                <x-select name="expense_category_id" :label="__('nav.expense_categories')">
                     <option value="">{{ __('app.all') }}</option>
                     @foreach($categories as $cat)
                         <option value="{{ $cat->id }}" @selected(request('expense_category_id') == $cat->id)>{{ $cat->name }}</option>
                     @endforeach
-                </select>
-            </div>
-            <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-medium">{{ __('app.filter') }}</button>
-            <a href="{{ route('expenses.index') }}" class="px-3 py-1.5 rounded-lg border border-slate-300 text-sm">{{ __('app.reset') }}</a>
-        </form>
+                </x-select>
+                <div class="flex items-center gap-2">
+                    <x-button type="submit" variant="dark">{{ __('app.filter') }}</x-button>
+                    <x-button :href="route('expenses.index')" variant="secondary">{{ __('app.reset') }}</x-button>
+                </div>
+            </form>
 
-        <div class="text-right">
-            <div class="text-xs text-slate-500">{{ __('pos.total') }}</div>
-            <div class="text-lg font-bold text-rose-600">{{ \App\Support\Currency::idr($filteredTotal) }}</div>
+            <div class="text-right">
+                <div class="text-xs font-medium text-slate-500">{{ __('pos.total') }}</div>
+                <div class="text-xl font-bold text-rose-600 tabular-nums">{{ \App\Support\Currency::idr($filteredTotal) }}</div>
+            </div>
         </div>
-    </div>
+    </x-card>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.create') }}</h2>
-            <form action="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data" class="space-y-3">
-                @csrf
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">{{ __('app.date') }} *</label>
-                    <input type="date" name="expense_date" value="{{ now()->toDateString() }}" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">{{ __('nav.expense_categories') }} *</label>
-                    <select name="expense_category_id" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+        <x-card :title="__('app.create')">
+            @if($categories->isEmpty())
+                <x-alert variant="warning">
+                    <p>{{ __('app.no_expense_categories') }}</p>
+                    @can('viewAny', \App\Models\ExpenseCategory::class)
+                        <div class="mt-3">
+                            <x-button :href="route('expense-categories.index')" variant="warning" size="xs">
+                                + {{ __('app.add_expense_category') }}
+                            </x-button>
+                        </div>
+                    @endcan
+                </x-alert>
+            @else
+                <form action="{{ route('expenses.store') }}" method="POST" enctype="multipart/form-data" class="space-y-3">
+                    @csrf
+                    <x-input name="expense_date" type="date" :label="__('app.date')" :value="old('expense_date', now()->toDateString())" required />
+                    <x-select name="expense_category_id" :label="__('nav.expense_categories')" required>
                         @foreach($categories as $cat)
-                            <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                            <option value="{{ $cat->id }}" @selected(old('expense_category_id') == $cat->id)>{{ $cat->name }}</option>
                         @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">{{ __('app.description') }} *</label>
-                    <input type="text" name="description" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">{{ __('app.amount') }} (Rp) *</label>
-                    <x-rupiah-input name="amount" :value="old('amount')" required />
-                </div>
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">{{ __('pos.payment_method') }}</label>
-                    <select name="payment_method" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    </x-select>
+                    <x-input name="description" :label="__('app.description')" :value="old('description')" required />
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('app.amount') }} (Rp) <span class="text-rose-500">*</span></label>
+                        <x-rupiah-input name="amount" :value="old('amount')" required />
+                    </div>
+                    <x-select name="payment_method" :label="__('pos.payment_method')">
                         @foreach(['cash', 'qris', 'transfer', 'debit'] as $method)
-                            <option value="{{ $method }}">{{ __('pos.payment_methods.' . $method) }}</option>
+                            <option value="{{ $method }}" @selected(old('payment_method') === $method)>{{ __('pos.payment_methods.' . $method) }}</option>
                         @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">Paid By</label>
-                    <input type="text" name="paid_by" value="{{ auth()->user()->name }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div>
-                    <label class="block text-xs text-slate-600 mb-1">{{ __('pos.receipt') }} (JPG/PNG/PDF, max 2MB)</label>
-                    <input type="file" name="receipt" accept=".jpg,.jpeg,.png,.webp,.pdf" class="w-full text-xs text-slate-600">
-                </div>
-                <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 text-white text-sm font-medium">{{ __('app.save') }}</button>
-            </form>
-        </div>
+                    </x-select>
+                    <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                        <input type="checkbox" name="is_commission_payout" value="1" @checked(old('is_commission_payout')) class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+                        <span>Pembayaran Komisi Washer (dikecualikan dari beban P&amp;L agar tidak double-counting)</span>
+                    </label>
+                    <x-input name="paid_by" label="Paid By" :value="old('paid_by', auth()->user()->name)" />
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.receipt') }} (JPG/PNG/PDF, max 2MB)</label>
+                        <input type="file" name="receipt" accept=".jpg,.jpeg,.png,.webp,.pdf"
+                               class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer">
+                    </div>
+                    <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
+                </form>
+            @endif
+        </x-card>
 
-        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <table class="w-full text-sm text-left">
-                <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+        <div class="lg:col-span-2">
+            <x-table>
+                <thead>
                     <tr>
-                        <th class="px-4 py-3">{{ __('app.date') }}</th>
-                        <th class="px-4 py-3">{{ __('app.description') }}</th>
-                        <th class="px-4 py-3">Paid By</th>
-                        <th class="px-4 py-3 text-right">{{ __('app.amount') }}</th>
-                        <th class="px-4 py-3 text-right">{{ __('app.actions') }}</th>
+                        <th>{{ __('app.date') }}</th>
+                        <th>{{ __('app.description') }}</th>
+                        <th>Paid By</th>
+                        <th class="text-right">{{ __('app.amount') }}</th>
+                        <th class="text-right">{{ __('app.actions') }}</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100">
+                <tbody>
                     @forelse($expenses as $expense)
                         <tr>
-                            <td class="px-4 py-3 text-slate-500">{{ $expense->expense_date?->format('Y-m-d') }}</td>
-                            <td class="px-4 py-3">
-                                <div class="font-medium">{{ $expense->description }}</div>
+                            <td class="text-slate-500 tabular-nums whitespace-nowrap">{{ $expense->expense_date?->format('Y-m-d') }}</td>
+                            <td>
+                                <div class="font-medium text-slate-900">{{ $expense->description }}</div>
                                 <div class="text-xs text-slate-500">
                                     {{ $expense->expenseCategory?->name ?? __('inventory.expense_categories.' . $expense->category) }}
                                 </div>
                             </td>
-                            <td class="px-4 py-3 text-xs text-slate-600">{{ $expense->paid_by ?? $expense->user?->name ?? '-' }}</td>
-                            <td class="px-4 py-3 text-right font-semibold text-rose-600">{{ \App\Support\Currency::idr($expense->amount) }}</td>
-                            <td class="px-4 py-3 text-right space-x-2">
+                            <td class="text-xs text-slate-600">{{ $expense->paid_by ?? $expense->user?->name ?? '-' }}</td>
+                            <td class="text-right font-semibold text-rose-600 tabular-nums whitespace-nowrap">{{ \App\Support\Currency::idr($expense->amount) }}</td>
+                            <td class="text-right space-x-2 whitespace-nowrap">
                                 @if($expense->receipt_path)
-                                    <a href="{{ route('expenses.receipt', $expense) }}" target="_blank" class="text-xs text-emerald-600 hover:underline">{{ __('pos.receipt') }}</a>
+                                    <a href="{{ route('expenses.receipt', $expense) }}" target="_blank" class="text-xs font-medium text-emerald-600 hover:text-emerald-700 hover:underline">{{ __('pos.receipt') }}</a>
                                 @endif
-                                <a href="{{ route('expenses.edit', $expense) }}" class="text-xs text-sky-600 hover:underline">{{ __('app.edit') }}</a>
-                                <form action="{{ route('expenses.destroy', $expense) }}" method="POST" class="inline" onsubmit="return confirm('{{ __('app.confirm_delete') }}')">
+                                <a href="{{ route('expenses.edit', $expense) }}" class="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.edit') }}</a>
+                                <form action="{{ route('expenses.destroy', $expense) }}" method="POST" class="inline" data-confirm="{{ __('app.confirm_delete') }}">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="text-xs text-rose-600 hover:underline">{{ __('app.delete') }}</button>
+                                    <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                                 </form>
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
+                        <tr>
+                            <td colspan="5">
+                                <x-empty-state icon="banknotes" :title="__('app.no_data')" />
+                            </td>
+                        </tr>
                     @endforelse
                 </tbody>
-            </table>
-            <div class="p-4 border-t border-slate-100">{{ $expenses->links() }}</div>
+                @if($expenses->hasPages())
+                    <x-slot:pagination>{{ $expenses->links() }}</x-slot:pagination>
+                @endif
+            </x-table>
         </div>
     </div>
 </div>

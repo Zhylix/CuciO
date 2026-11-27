@@ -19,6 +19,7 @@ class Expense extends Model
         'description',
         'amount',
         'payment_method',
+        'is_commission_payout',
         'paid_by',
         'receipt_path',
         'reference_type',
@@ -33,6 +34,7 @@ class Expense extends Model
         return [
             'expense_date' => 'date',
             'amount' => 'integer',
+            'is_commission_payout' => 'boolean',
         ];
     }
 

@@ -13,6 +13,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RolePermissionSeeder::class,
             MasterDataSeeder::class,
+            ExpenseCategorySeeder::class,
         ]);
 
         $owner = User::firstOrCreate(

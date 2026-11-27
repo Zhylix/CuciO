@@ -9,90 +9,83 @@
         'quantity_used' => $r->quantity_used,
     ])->values()->all());
 @endphp
-<div class="max-w-2xl bg-white rounded-xl border border-slate-200 p-6"
-     x-data="{ recipes: @js($initialRecipes) }">
-    <form action="{{ $service->exists ? route('services.update', $service) : route('services.store') }}" method="POST" class="space-y-4">
-        @csrf
-        @if($service->exists)
-            @method('PUT')
-        @endif
+<div class="max-w-2xl" x-data="{ recipes: @js($initialRecipes) }">
+    <x-card :title="$service->exists ? __('app.edit') . ' ' . $service->name : __('app.create') . ' ' . __('app.services')">
+        <form action="{{ $service->exists ? route('services.update', $service) : route('services.store') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+            @csrf
+            @if($service->exists)
+                @method('PUT')
+            @endif
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">{{ __('app.name') }} *</label>
-                <input type="text" name="name" value="{{ old('name', $service->name) }}" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">{{ __('app.code') }} *</label>
-                <input type="text" name="code" value="{{ old('code', $service->code) }}" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase">
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">{{ __('pos.vehicle_type') }}</label>
-                <select name="vehicle_type_id" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <x-input name="name" :label="__('app.name')" :value="old('name', $service->name)" required />
+                <x-input name="code" :label="__('app.code')" :value="old('code', $service->code)" class="uppercase font-mono" required />
+
+                <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')">
                     <option value="">{{ __('app.all') }}</option>
                     @foreach($vehicleTypes as $vt)
                         <option value="{{ $vt->id }}" @selected(old('vehicle_type_id', $service->vehicle_type_id) == $vt->id)>{{ $vt->name }}</option>
                     @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">{{ __('pos.unit_price') }} (Rp) *</label>
-                <x-rupiah-input name="price" :value="old('price', $service->price)" required />
+                </x-select>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.unit_price') }} (Rp) <span class="text-rose-500">*</span></label>
+                    <x-rupiah-input name="price" :value="old('price', $service->price)" required />
+                    @if($service->exists && ! auth()->user()->isOwner())
+                        <p class="text-xs text-amber-600 mt-1">{{ __('app.price_request_submitted') }}</p>
+                    @endif
+                </div>
+
+                <x-input name="estimated_minutes" type="number" label="Minutes" :value="old('estimated_minutes', $service->estimated_minutes)" min="5" required />
+
                 @if($service->exists && ! auth()->user()->isOwner())
-                    <p class="text-xs text-amber-600 mt-1">{{ __('app.price_request_submitted') }}</p>
+                    <x-input name="price_change_reason" :label="__('app.reason')" :value="old('price_change_reason')" />
                 @endif
             </div>
-            <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">Minutes *</label>
-                <input type="number" name="estimated_minutes" value="{{ old('estimated_minutes', $service->estimated_minutes) }}" min="5" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+
+            <div class="flex items-center gap-6">
+                <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_addon" value="1" @checked(old('is_addon', $service->is_addon)) class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+                    <span>{{ __('pos.addons') }}</span>
+                </label>
+                <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $service->is_active)) class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+                    <span>{{ __('app.active') }}</span>
+                </label>
             </div>
-            @if($service->exists && ! auth()->user()->isOwner())
-                <div>
-                    <label class="block text-xs font-medium text-slate-600 mb-1">{{ __('app.reason') }}</label>
-                    <input type="text" name="price_change_reason" value="{{ old('price_change_reason') }}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+
+            <x-image-upload name="image" :current-url="$service->image_url" />
+
+            <!-- Recipes -->
+            <div class="border-t border-slate-100 pt-4">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-xs font-semibold uppercase tracking-wider text-slate-600">{{ __('inventory.recipe') }}</label>
+                    <button type="button" @click="recipes.push({ inventory_item_id: '', quantity_used: 1 })"
+                            class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer">+ {{ __('app.add') }}</button>
                 </div>
-            @endif
-        </div>
-
-        <div class="flex items-center gap-6">
-            <label class="inline-flex items-center gap-2 text-sm">
-                <input type="checkbox" name="is_addon" value="1" @checked(old('is_addon', $service->is_addon)) class="rounded border-slate-300">
-                <span>{{ __('pos.addons') }}</span>
-            </label>
-            <label class="inline-flex items-center gap-2 text-sm">
-                <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $service->is_active)) class="rounded border-slate-300">
-                <span>{{ __('app.active') }}</span>
-            </label>
-        </div>
-
-        <!-- Recipes -->
-        <div class="border-t border-slate-200 pt-4">
-            <div class="flex items-center justify-between mb-2">
-                <label class="text-xs font-semibold uppercase text-slate-600">{{ __('inventory.recipe') }}</label>
-                <button type="button" @click="recipes.push({ inventory_item_id: '', quantity_used: 1 })"
-                        class="text-xs text-sky-600 hover:underline">+ {{ __('app.add') }}</button>
+                <div class="space-y-2">
+                    <template x-for="(row, idx) in recipes" :key="idx">
+                        <div class="flex items-center gap-2">
+                            <select :name="`recipes[${idx}][inventory_item_id]`" x-model="row.inventory_item_id"
+                                    class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
+                                <option value="">-- {{ __('inventory.item_name') }} --</option>
+                                @foreach($inventoryItems as $inv)
+                                    <option value="{{ $inv->id }}">{{ $inv->name }} ({{ $inv->unit }})</option>
+                                @endforeach
+                            </select>
+                            <input type="number" step="0.01" min="0" :name="`recipes[${idx}][quantity_used]`" x-model="row.quantity_used"
+                                   class="w-28 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
+                            <button type="button" @click="recipes.splice(idx, 1)" class="text-rose-600 hover:text-rose-700 px-2 cursor-pointer" aria-label="Remove">&times;</button>
+                        </div>
+                    </template>
+                </div>
             </div>
-            <div class="space-y-2">
-                <template x-for="(row, idx) in recipes" :key="idx">
-                    <div class="flex items-center gap-2">
-                        <select :name="`recipes[${idx}][inventory_item_id]`" x-model="row.inventory_item_id" class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-                            <option value="">-- {{ __('inventory.item_name') }} --</option>
-                            @foreach($inventoryItems as $inv)
-                                <option value="{{ $inv->id }}">{{ $inv->name }} ({{ $inv->unit }})</option>
-                            @endforeach
-                        </select>
-                        <input type="number" step="0.01" min="0" :name="`recipes[${idx}][quantity_used]`" x-model="row.quantity_used"
-                               class="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-                        <button type="button" @click="recipes.splice(idx, 1)" class="text-rose-600 px-2">&times;</button>
-                    </div>
-                </template>
-            </div>
-        </div>
 
-        <div class="flex items-center gap-3 pt-2">
-            <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium">{{ __('app.save') }}</button>
-            <a href="{{ route('services.index') }}" class="px-4 py-2 rounded-lg border border-slate-300 text-sm">{{ __('app.cancel') }}</a>
-        </div>
-    </form>
+            <div class="flex items-center gap-3 pt-2">
+                <x-button type="submit">{{ __('app.save') }}</x-button>
+                <x-button :href="route('services.index')" variant="secondary">{{ __('app.cancel') }}</x-button>
+            </div>
+        </form>
+    </x-card>
 </div>
 @endsection

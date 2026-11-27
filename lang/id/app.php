@@ -61,6 +61,10 @@ return [
     'date' => 'Tanggal',
     'amount' => 'Jumlah',
     'description' => 'Keterangan',
+    'image' => 'Gambar',
+    'upload_image' => 'Unggah Gambar',
+    'remove_image' => 'Hapus Gambar',
+    'image_hint' => 'Format: JPG, PNG, WEBP. Maksimal 2MB.',
     'created_at' => 'Dibuat Pada',
     'updated_at' => 'Diperbarui Pada',
     'role' => 'Peran',
@@ -101,6 +105,9 @@ return [
     'pending_price_requests' => 'Menunggu ACC Harga',
     'recent_transactions' => 'Transaksi Terbaru',
     'view_all' => 'Lihat Semua',
+    'unpaid_completed_title' => 'Selesai tapi Belum Dibayar (Piutang)',
+    'unpaid_completed_count' => ':count transaksi',
+    'unpaid_completed_hint' => 'Transaksi ini tidak masuk ke laporan pendapatan sampai ditandai lunas.',
 
     // Price Requests
     'current_price' => 'Harga Saat Ini',
@@ -132,4 +139,40 @@ return [
     'rows_affected' => 'Baris Terdampak',
     'error_message' => 'Pesan Error',
     'queue_status' => 'Status Antrean',
+
+    // Expense Categories Empty State
+    'no_expense_categories' => 'Belum ada kategori pengeluaran aktif. Tambahkan kategori terlebih dahulu sebelum mencatat pengeluaran.',
+    'add_expense_category' => 'Tambah Kategori',
+
+    // Profile & Password
+    'my_profile' => 'Profil Saya',
+    'profile_info' => 'Informasi Profil',
+    'profile_updated' => 'Profil berhasil diperbarui.',
+    'change_password' => 'Ubah Kata Sandi',
+    'current_password' => 'Kata Sandi Saat Ini',
+    'new_password' => 'Kata Sandi Baru',
+    'confirm_new_password' => 'Konfirmasi Kata Sandi Baru',
+    'email_change_password_hint' => 'Wajib diisi jika Anda mengubah alamat email.',
+    'password_updated' => 'Kata sandi berhasil diperbarui dan sesi perangkat lain telah dikeluarkan.',
+    'password_must_differ' => 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.',
+    'two_factor_security' => 'Keamanan 2FA',
+    'two_factor_manage' => 'Kelola Pengaturan 2FA',
+
+    // Business Settings (Receipt)
+    'business_settings' => 'Pengaturan Bisnis',
+    'business_settings_hint' => 'Informasi ini akan ditampilkan pada struk transaksi yang dicetak.',
+    'business_name' => 'Nama Usaha',
+    'business_tagline' => 'Tagline / Slogan',
+    'business_address' => 'Alamat Usaha',
+    'receipt_footer' => 'Footer Struk',
+
+    // Google Sheets Sync Notifications
+    'sheets_not_configured_title' => 'Google Sheets Belum Dikonfigurasi',
+    'sheets_not_configured_banner' => 'Sinkronisasi Google Sheets belum dikonfigurasi. Lengkapi kredensial di file .env terlebih dahulu sebelum menjalankan sinkronisasi.',
+    'sheets_not_configured_short' => 'Kredensial Google Sheets belum dikonfigurasi.',
+    'sheets_required_env' => 'Variabel .env yang dibutuhkan',
+    'sheets_last_status' => 'Status Sinkronisasi Terakhir',
+
+    // Dashboard Chart
+    'chart_y_axis_label' => 'Pendapatan (Rp)',
 ];

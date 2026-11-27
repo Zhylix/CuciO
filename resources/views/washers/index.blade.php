@@ -4,18 +4,11 @@
 
 @section('content')
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="font-semibold text-slate-800 mb-4">{{ __('app.create') }}</h2>
+    <x-card :title="__('app.create')">
         <form action="{{ route('washers.store') }}" method="POST" class="space-y-3">
             @csrf
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.name') }} *</label>
-                <input type="text" name="name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-600 mb-1">{{ __('app.phone') }}</label>
-                <input type="text" name="phone" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            </div>
+            <x-input name="name" :label="__('app.name')" :value="old('name')" required />
+            <x-input name="phone" :label="__('app.phone')" :value="old('phone')" />
             <div x-data="{
                     type: '{{ old('commission_type', 'percentage') }}',
                     raw: '{{ old('commission_value', 15) }}',
@@ -30,53 +23,61 @@
                     }
                  }"
                  x-init="syncDisplay()">
-                <label class="block text-xs text-slate-600 mb-1">{{ __('pos.commission') }}</label>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.commission') }}</label>
                 <div class="flex gap-2">
-                    <select name="commission_type" x-model="type" @change="syncDisplay()" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <select name="commission_type" x-model="type" @change="syncDisplay()"
+                            class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
                         <option value="percentage">%</option>
                         <option value="fixed">Rp</option>
                     </select>
                     <input type="hidden" name="commission_value" :value="raw">
                     <input type="text" inputmode="numeric" :value="display" @input="onInput($event)"
                            :placeholder="type === 'fixed' ? 'Rp 0' : '15'"
-                           required class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                           required
+                           class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:border-brand-500 focus:ring-brand-500/20">
                 </div>
             </div>
-            <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 text-white text-sm font-medium">{{ __('app.save') }}</button>
+            <x-button type="submit" class="w-full">{{ __('app.save') }}</x-button>
         </form>
-    </div>
+    </x-card>
 
-    <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table class="w-full text-sm text-left">
-            <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+    <div class="lg:col-span-2">
+        <x-table>
+            <thead>
                 <tr>
-                    <th class="px-4 py-3">{{ __('app.name') }}</th>
-                    <th class="px-4 py-3">{{ __('app.phone') }}</th>
-                    <th class="px-4 py-3">{{ __('pos.commission') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('app.actions') }}</th>
+                    <th>{{ __('app.name') }}</th>
+                    <th>{{ __('app.phone') }}</th>
+                    <th>{{ __('pos.commission') }}</th>
+                    <th class="text-right">{{ __('app.actions') }}</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody>
                 @forelse($washers as $washer)
                     <tr>
-                        <td class="px-4 py-3 font-medium">{{ $washer->name }}</td>
-                        <td class="px-4 py-3">{{ $washer->phone ?? '-' }}</td>
-                        <td class="px-4 py-3">
-                            {{ $washer->commission_type === 'fixed' ? \App\Support\Currency::idr($washer->commission_value) : $washer->commission_value . '%' }}
+                        <td class="font-medium text-slate-900">{{ $washer->name }}</td>
+                        <td class="tabular-nums">{{ $washer->phone ?? '-' }}</td>
+                        <td class="tabular-nums font-medium">
+                            <x-badge variant="brand" size="sm">
+                                {{ $washer->commission_type === 'fixed' ? \App\Support\Currency::idr($washer->commission_value) : $washer->commission_value . '%' }}
+                            </x-badge>
                         </td>
-                        <td class="px-4 py-3 text-right">
-                            <form action="{{ route('washers.destroy', $washer) }}" method="POST" onsubmit="return confirm('{{ __('app.confirm_delete') }}')">
+                        <td class="text-right">
+                            <form action="{{ route('washers.destroy', $washer) }}" method="POST" data-confirm="{{ __('app.confirm_delete') }}">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="text-xs text-rose-600 hover:underline">{{ __('app.delete') }}</button>
+                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
                             </form>
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
+                    <tr>
+                        <td colspan="4">
+                            <x-empty-state icon="user-group" :title="__('app.no_data')" />
+                        </td>
+                    </tr>
                 @endforelse
             </tbody>
-        </table>
+        </x-table>
     </div>
 </div>
 @endsection

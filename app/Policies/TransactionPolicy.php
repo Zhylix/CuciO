@@ -37,6 +37,11 @@ class TransactionPolicy
 
     public function delete(User $user, Transaction $transaction): bool
     {
-        return $user->isOwner();
+        return $user->hasAnyRole(['owner', 'manager']);
+    }
+
+    public function completeUnpaid(User $user, Transaction $transaction): bool
+    {
+        return $user->hasAnyRole(['owner', 'manager']);
     }
 }

@@ -6,14 +6,22 @@ use App\Models\Service;
 use App\Models\ServicePrice;
 use App\Models\ServicePriceRequest;
 use App\Models\User;
+use App\Support\ImageStorage;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 class ServiceCatalogService
 {
-    public function createService(array $data): Service
+    public function createService(array $data, ?User $actor = null): Service
     {
-        return DB::transaction(function () use ($data): Service {
+        return DB::transaction(function () use ($data, $actor): Service {
+            $imagePath = ($data['image'] ?? null) instanceof UploadedFile
+                ? ImageStorage::store($data['image'], 'services')
+                : null;
+
+            $requiresApproval = $actor !== null && ! $actor->isOwner();
+
             $service = Service::create([
                 'name' => $data['name'],
                 'code' => strtoupper($data['code']),
@@ -22,10 +30,23 @@ class ServiceCatalogService
                 'price' => (int) $data['price'],
                 'estimated_minutes' => (int) ($data['estimated_minutes'] ?? 30),
                 'description' => $data['description'] ?? null,
-                'is_active' => (bool) ($data['is_active'] ?? true),
+                'image_path' => $imagePath,
+                'is_active' => $requiresApproval ? false : (bool) ($data['is_active'] ?? true),
             ]);
 
             $this->syncRecipes($service, $data['recipes'] ?? []);
+
+            if ($requiresApproval) {
+                ServicePriceRequest::create([
+                    'service_id' => $service->id,
+                    'action' => 'activate_service',
+                    'requested_by' => $actor->id,
+                    'current_price' => 0,
+                    'proposed_price' => (int) $data['price'],
+                    'reason' => $data['price_change_reason'] ?? 'Pengajuan layanan baru oleh Manager',
+                    'status' => 'pending',
+                ]);
+            }
 
             return $service;
         });
@@ -40,6 +61,17 @@ class ServiceCatalogService
             $newPrice = (int) $data['price'];
             $priceChanged = $newPrice !== (int) $service->price;
             $priceRequestCreated = false;
+            $imagePath = ImageStorage::replace(
+                $service->image_path,
+                ($data['image'] ?? null) instanceof UploadedFile ? $data['image'] : null,
+                (bool) ($data['remove_image'] ?? false),
+                'services'
+            );
+
+            $hasPendingActivation = ! $actor->isOwner() && $service->priceRequests()
+                ->where('action', 'activate_service')
+                ->where('status', 'pending')
+                ->exists();
 
             $service->update([
                 'name' => $data['name'],
@@ -49,7 +81,8 @@ class ServiceCatalogService
                 'price' => ($priceChanged && ! $actor->isOwner()) ? $service->price : $newPrice,
                 'estimated_minutes' => (int) ($data['estimated_minutes'] ?? 30),
                 'description' => $data['description'] ?? null,
-                'is_active' => (bool) ($data['is_active'] ?? true),
+                'image_path' => $imagePath,
+                'is_active' => $hasPendingActivation ? $service->is_active : (bool) ($data['is_active'] ?? true),
             ]);
 
             if (array_key_exists('recipes', $data)) {
@@ -91,7 +124,19 @@ class ServiceCatalogService
         }
 
         return DB::transaction(function () use ($request, $reviewer, $note): ServicePriceRequest {
-            if ($request->vehicle_type_id) {
+            $action = $request->action ?? 'update_price';
+
+            if ($action === 'delete_price' && $request->vehicle_type_id) {
+                ServicePrice::query()
+                    ->where('service_id', $request->service_id)
+                    ->where('vehicle_type_id', $request->vehicle_type_id)
+                    ->delete();
+            } elseif ($action === 'activate_service') {
+                $request->service->update([
+                    'price' => $request->proposed_price,
+                    'is_active' => true,
+                ]);
+            } elseif ($request->vehicle_type_id) {
                 ServicePrice::updateOrCreate(
                     [
                         'service_id' => $request->service_id,

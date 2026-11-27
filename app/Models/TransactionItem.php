@@ -18,6 +18,7 @@ class TransactionItem extends Model
         'unit_price',
         'quantity',
         'subtotal',
+        'commission_amount',
     ];
 
     protected function casts(): array
@@ -26,6 +27,7 @@ class TransactionItem extends Model
             'unit_price' => 'integer',
             'quantity' => 'integer',
             'subtotal' => 'integer',
+            'commission_amount' => 'integer',
         ];
     }
 

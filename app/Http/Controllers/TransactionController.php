@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PaymentRequiredException;
 use App\Http\Requests\Transaction\StoreTransactionRequest;
 use App\Models\Customer;
 use App\Models\Service;
@@ -9,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\VehicleType;
 use App\Models\Washer;
 use App\Services\TransactionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -28,6 +30,12 @@ class TransactionController extends Controller
         $services = Service::where('is_active', true)->with(['vehicleType', 'servicePrices'])->orderBy('is_addon')->orderBy('name')->get();
         $washers = Washer::where('is_active', true)->orderBy('name')->get();
         $customers = Customer::orderBy('name')->limit(100)->get();
+        $customersJson = $customers->map(fn (Customer $c): array => [
+            'id' => $c->id,
+            'name' => $c->name,
+            'plate_number' => $c->plate_number,
+            'vehicle_type_id' => $c->vehicle_type_id,
+        ])->values();
 
         $priceMap = [];
         foreach ($services as $service) {
@@ -42,11 +50,17 @@ class TransactionController extends Controller
         }
 
         $activeQueue = Transaction::with(['items', 'vehicleType', 'washer'])
-            ->whereIn('wash_status', ['waiting', 'washing', 'ready'])
+            ->where(function ($q): void {
+                $q->whereIn('wash_status', ['waiting', 'washing', 'ready'])
+                    ->orWhere(function ($sub): void {
+                        $sub->where('wash_status', 'completed')
+                            ->where('payment_status', 'unpaid');
+                    });
+            })
             ->orderBy('transaction_at')
             ->get();
 
-        return view('pos.index', compact('vehicleTypes', 'services', 'washers', 'customers', 'priceMap', 'activeQueue'));
+        return view('pos.index', compact('vehicleTypes', 'services', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue'));
     }
 
     public function index(Request $request): View
@@ -71,14 +85,35 @@ class TransactionController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        return view('transactions.index', compact('transactions'));
+        $unpaidCompletedStats = Transaction::query()
+            ->where('wash_status', 'completed')
+            ->where('payment_status', 'unpaid')
+            ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_amount), 0) as total_amount')
+            ->first();
+
+        return view('transactions.index', [
+            'transactions' => $transactions,
+            'unpaidCompletedCount' => (int) ($unpaidCompletedStats->total_count ?? 0),
+            'unpaidCompletedTotal' => (int) ($unpaidCompletedStats->total_amount ?? 0),
+        ]);
     }
 
-    public function store(StoreTransactionRequest $request): RedirectResponse
+    public function store(StoreTransactionRequest $request): RedirectResponse|JsonResponse
     {
         Gate::authorize('create', Transaction::class);
 
-        $transaction = $this->transactionService->create($request->validated(), $request->user());
+        try {
+            $transaction = $this->transactionService->create($request->validated(), $request->user());
+        } catch (PaymentRequiredException $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'code' => 'payment_required',
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
+            return back()->withInput()->withErrors(['payment_status' => $e->getMessage()]);
+        }
 
         return redirect()
             ->route('pos.index')
@@ -103,15 +138,41 @@ class TransactionController extends Controller
         return view('transactions.receipt', compact('transaction'));
     }
 
-    public function updateStatus(Request $request, Transaction $transaction): RedirectResponse
+    public function updateStatus(Request $request, Transaction $transaction): RedirectResponse|JsonResponse
     {
         Gate::authorize('update', $transaction);
 
         $validated = $request->validate([
             'wash_status' => ['required', 'string', 'in:waiting,washing,ready,completed'],
+            'allow_unpaid_completion' => ['nullable', 'boolean'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $this->transactionService->updateWashStatus($transaction, $validated['wash_status']);
+        try {
+            $this->transactionService->updateWashStatus(
+                transaction: $transaction,
+                status: $validated['wash_status'],
+                actor: $request->user(),
+                allowUnpaidCompletion: $request->boolean('allow_unpaid_completion'),
+                reason: $validated['reason'] ?? null
+            );
+        } catch (PaymentRequiredException $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'code' => 'payment_required',
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
+            return back()->withErrors(['wash_status' => $e->getMessage()]);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => __('pos.status_updated'),
+                'wash_status' => $transaction->fresh()->wash_status,
+            ]);
+        }
 
         return back()->with('success', __('pos.status_updated'));
     }
@@ -122,18 +183,28 @@ class TransactionController extends Controller
 
         $validated = $request->validate([
             'payment_method' => ['nullable', 'string', 'in:cash,qris,transfer,debit'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $this->transactionService->markPaid($transaction, $validated['payment_method'] ?? null);
+        $this->transactionService->markPaid(
+            transaction: $transaction,
+            paymentMethod: $validated['payment_method'] ?? null,
+            actor: $request->user(),
+            reason: $validated['reason'] ?? null
+        );
 
         return back()->with('success', __('pos.payment_updated'));
     }
 
-    public function destroy(Transaction $transaction): RedirectResponse
+    public function destroy(Request $request, Transaction $transaction): RedirectResponse
     {
         Gate::authorize('delete', $transaction);
 
-        $this->transactionService->delete($transaction);
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $this->transactionService->delete($transaction, $request->user(), $validated['reason']);
 
         return redirect()
             ->route('transactions.index')

@@ -29,6 +29,7 @@ class StoreInventoryItemRequest extends FormRequest
             'min_stock' => ['required', 'numeric', 'min:0'],
             'unit_cost' => ['required', 'integer', 'min:0'],
             'supplier_id' => ['nullable', 'exists:suppliers,id'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'is_active' => ['nullable', 'boolean'],
         ];
     }

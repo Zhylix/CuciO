@@ -51,7 +51,7 @@ class DashboardAndReportTest extends TestCase
         foreach (array_keys(ReportService::REPORT_TYPES) as $type) {
             $res = $this->actingAs($manager)->get(route('reports.index', ['type' => $type]));
             $res->assertOk();
-            $res->assertSee(ReportService::REPORT_TYPES[$type]);
+            $res->assertSee(__('reports.report_types.' . $type));
         }
 
         $excel = $this->actingAs($owner)->get(route('reports.export-excel', ['type' => 'profit_loss']));

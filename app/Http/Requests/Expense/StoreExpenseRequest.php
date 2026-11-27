@@ -28,6 +28,7 @@ class StoreExpenseRequest extends FormRequest
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1'],
             'payment_method' => ['required', 'string', Rule::in(['cash', 'qris', 'transfer', 'debit'])],
+            'is_commission_payout' => ['nullable', 'boolean'],
             'paid_by' => ['nullable', 'string', 'max:100'],
             'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:2048'],
             'notes' => ['nullable', 'string', 'max:1000'],

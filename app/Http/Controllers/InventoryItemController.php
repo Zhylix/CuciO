@@ -6,6 +6,7 @@ use App\Http\Requests\Inventory\StoreInventoryItemRequest;
 use App\Http\Requests\Inventory\UpdateInventoryItemRequest;
 use App\Models\InventoryItem;
 use App\Models\Supplier;
+use App\Support\ImageStorage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
@@ -43,6 +44,11 @@ class InventoryItemController extends Controller
         $data['sku'] = strtoupper($data['sku']);
         $data['is_active'] = $request->boolean('is_active', true);
 
+        if ($request->hasFile('image')) {
+            $data['image_path'] = ImageStorage::store($request->file('image'), 'inventory-items');
+        }
+        unset($data['image']);
+
         InventoryItem::create($data);
 
         return redirect()->route('inventory-items.index')->with('success', __('app.saved_successfully'));
@@ -67,6 +73,13 @@ class InventoryItemController extends Controller
         $data = $request->validated();
         $data['sku'] = strtoupper($data['sku']);
         $data['is_active'] = $request->boolean('is_active', true);
+        $data['image_path'] = ImageStorage::replace(
+            $inventoryItem->image_path,
+            $request->file('image'),
+            $request->boolean('remove_image'),
+            'inventory-items'
+        );
+        unset($data['image'], $data['remove_image']);
 
         $inventoryItem->update($data);
 

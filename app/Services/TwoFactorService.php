@@ -2,6 +2,11 @@
 
 namespace App\Services;
 
+use BaconQrCode\Renderer\Image\SvgImageBackEnd;
+use BaconQrCode\Renderer\ImageRenderer;
+use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Writer;
+
 class TwoFactorService
 {
     private const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -60,6 +65,16 @@ class TwoFactorService
             $secret,
             rawurlencode($issuer)
         );
+    }
+
+    public function generateQrCodeSvg(string $provisioningUri, int $size = 180): string
+    {
+        $renderer = new ImageRenderer(
+            new RendererStyle($size, 2),
+            new SvgImageBackEnd()
+        );
+
+        return (new Writer($renderer))->writeString($provisioningUri);
     }
 
     private function base32Decode(string $secret): string

@@ -5,57 +5,67 @@
 @section('content')
 <div class="space-y-4">
     <div class="flex justify-end">
-        <a href="{{ route('inventory-items.create') }}" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium">
-            + {{ __('app.create') }}
-        </a>
+        <x-button :href="route('inventory-items.create')" size="sm">
+            <x-icon name="plus" class="w-4 h-4" />
+            <span>{{ __('app.create') }}</span>
+        </x-button>
     </div>
 
-    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table class="w-full text-sm text-left">
-            <thead class="bg-slate-50 text-xs text-slate-500 uppercase border-b border-slate-200">
+    <x-table>
+        <thead>
+            <tr>
+                <th>{{ __('inventory.sku') }}</th>
+                <th>{{ __('inventory.item_name') }}</th>
+                <th>{{ __('inventory.supplier') }}</th>
+                <th class="text-right">{{ __('inventory.current_stock') }}</th>
+                <th class="text-right">{{ __('inventory.min_stock') }}</th>
+                <th class="text-right">{{ __('inventory.unit_cost') }}</th>
+                <th>{{ __('app.status') }}</th>
+                <th class="text-right">{{ __('app.actions') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($items as $item)
                 <tr>
-                    <th class="px-4 py-3">{{ __('inventory.sku') }}</th>
-                    <th class="px-4 py-3">{{ __('inventory.item_name') }}</th>
-                    <th class="px-4 py-3">{{ __('inventory.supplier') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('inventory.current_stock') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('inventory.min_stock') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('inventory.unit_cost') }}</th>
-                    <th class="px-4 py-3">{{ __('app.status') }}</th>
-                    <th class="px-4 py-3 text-right">{{ __('app.actions') }}</th>
+                    <td class="font-mono text-xs text-slate-600">{{ $item->sku }}</td>
+                    <td class="font-medium text-slate-900">
+                        <div class="flex items-center gap-3">
+                            <x-image-thumb :src="$item->image_url" :alt="$item->name" />
+                            <span>{{ $item->name }}</span>
+                        </div>
+                    </td>
+                    <td class="text-slate-500">{{ $item->supplier?->name ?? '-' }}</td>
+                    <td class="text-right font-semibold tabular-nums text-slate-900">{{ $item->current_stock }} {{ $item->unit }}</td>
+                    <td class="text-right text-slate-500 tabular-nums">{{ $item->min_stock }} {{ $item->unit }}</td>
+                    <td class="text-right tabular-nums">{{ \App\Support\Currency::idr($item->unit_cost) }}</td>
+                    <td>
+                        <x-badge :variant="$item->isLowStock() ? 'danger' : 'success'" size="sm" dot>
+                            {{ $item->isLowStock() ? __('inventory.low_stock') : __('inventory.in_stock') }}
+                        </x-badge>
+                    </td>
+                    <td class="text-right space-x-2 whitespace-nowrap">
+                        <a href="{{ route('inventory-items.history', $item) }}" class="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">{{ __('inventory.item_history') }}</a>
+                        <a href="{{ route('inventory-items.edit', $item) }}" class="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline">{{ __('app.edit') }}</a>
+                        @can('delete', $item)
+                            <form action="{{ route('inventory-items.destroy', $item) }}" method="POST" class="inline" data-confirm="{{ __('app.confirm_delete') }}">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline cursor-pointer">{{ __('app.delete') }}</button>
+                            </form>
+                        @endcan
+                    </td>
                 </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-                @forelse($items as $item)
-                    <tr>
-                        <td class="px-4 py-3 font-mono text-xs">{{ $item->sku }}</td>
-                        <td class="px-4 py-3 font-medium">{{ $item->name }}</td>
-                        <td class="px-4 py-3 text-slate-500">{{ $item->supplier?->name ?? '-' }}</td>
-                        <td class="px-4 py-3 text-right font-semibold">{{ $item->current_stock }} {{ $item->unit }}</td>
-                        <td class="px-4 py-3 text-right text-slate-500">{{ $item->min_stock }} {{ $item->unit }}</td>
-                        <td class="px-4 py-3 text-right">{{ \App\Support\Currency::idr($item->unit_cost) }}</td>
-                        <td class="px-4 py-3">
-                            <span class="px-2 py-0.5 rounded-full text-xs font-semibold {{ $item->isLowStock() ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700' }}">
-                                {{ $item->isLowStock() ? __('inventory.low_stock') : __('inventory.in_stock') }}
-                            </span>
-                        </td>
-                        <td class="px-4 py-3 text-right space-x-2">
-                            <a href="{{ route('inventory-items.history', $item) }}" class="text-xs text-slate-600 hover:underline">{{ __('inventory.item_history') }}</a>
-                            <a href="{{ route('inventory-items.edit', $item) }}" class="text-xs text-sky-600 hover:underline">{{ __('app.edit') }}</a>
-                            @can('delete', $item)
-                                <form action="{{ route('inventory-items.destroy', $item) }}" method="POST" class="inline" onsubmit="return confirm('{{ __('app.confirm_delete') }}')">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="text-xs text-rose-600 hover:underline">{{ __('app.delete') }}</button>
-                                </form>
-                            @endcan
-                        </td>
-                    </tr>
-                @empty
-                    <tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">{{ __('app.no_data') }}</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-        <div class="p-4 border-t border-slate-100">{{ $items->links() }}</div>
-    </div>
+            @empty
+                <tr>
+                    <td colspan="8">
+                        <x-empty-state icon="cube" :title="__('app.no_data')" />
+                    </td>
+                </tr>
+            @endforelse
+        </tbody>
+        @if($items->hasPages())
+            <x-slot:pagination>{{ $items->links() }}</x-slot:pagination>
+        @endif
+    </x-table>
 </div>
 @endsection

@@ -1,84 +1,79 @@
 @extends('layouts.app')
 
-@section('title', 'Financial & Operational Reports')
+@section('title', __('reports.title'))
 
 @section('content')
 <div class="space-y-6">
-    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <h2 class="text-lg font-bold text-slate-900">{{ $dataset['title'] }}</h2>
-            <p class="text-xs text-slate-500">All reports and exports are standardized in English (IDR, Asia/Jakarta).</p>
-        </div>
-
-        <form method="GET" class="flex flex-wrap items-end gap-3 print:hidden">
+    <x-card>
+        <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
-                <label class="block text-xs text-slate-500 mb-1">Report Type</label>
-                <select name="type" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+                <h2 class="text-lg font-bold text-slate-900 tracking-tight">{{ $dataset['title'] }}</h2>
+                <p class="text-xs text-slate-500 mt-0.5">{{ __('reports.subtitle') }}</p>
+            </div>
+
+            <form method="GET" class="flex flex-wrap items-end gap-3 print:hidden">
+                <x-select name="type" :label="__('reports.report_type')">
                     @foreach($reportTypes as $key => $label)
                         <option value="{{ $key }}" @selected($type === $key)>{{ $label }}</option>
                     @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs text-slate-500 mb-1">Start Date</label>
-                <input type="date" name="start_date" value="{{ $summary['start_date'] }}" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-500 mb-1">End Date</label>
-                <input type="date" name="end_date" value="{{ $summary['end_date'] }}" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-            </div>
-            <button type="submit" class="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-medium">Filter</button>
-            <a href="{{ route('reports.export-excel', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date']]) }}"
-               class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-medium">Export Excel</a>
-            <a href="{{ route('reports.export-pdf', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date']]) }}"
-               class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-sm font-medium">Export PDF</a>
-        </form>
+                </x-select>
+
+                @if($type === 'washer_commissions')
+                    <x-select name="washer_id" :label="__('reports.washer')">
+                        <option value="">{{ __('reports.all_washers') }}</option>
+                        @foreach($washers as $washer)
+                            <option value="{{ $washer->id }}" @selected(($washerId ?? null) == $washer->id)>{{ $washer->name }}</option>
+                        @endforeach
+                    </x-select>
+                @endif
+
+                <x-input type="date" name="start_date" :label="__('reports.start_date')" :value="$summary['start_date']" />
+                <x-input type="date" name="end_date" :label="__('reports.end_date')" :value="$summary['end_date']" />
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <x-button type="submit" variant="dark">{{ __('reports.filter') }}</x-button>
+                    <x-button :href="route('reports.export-excel', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="success">
+                        {{ __('reports.export_excel') }}
+                    </x-button>
+                    <x-button :href="route('reports.export-pdf', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="danger">
+                        {{ __('reports.export_pdf') }}
+                    </x-button>
+                </div>
+            </form>
+        </div>
+    </x-card>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <x-stat-card :label="__('reports.metrics.net_revenue')" :value="\App\Support\Currency::idr($summary['net_revenue'])" icon="banknotes" accent="brand" />
+        <x-stat-card :label="__('reports.metrics.total_expenses')" :value="\App\Support\Currency::idr($summary['total_expenses'])" icon="arrow-up-tray" accent="rose" />
+        <x-stat-card :label="__('reports.metrics.washer_commissions')" :value="\App\Support\Currency::idr($summary['washer_commissions'])" icon="user-group" accent="amber" />
+        <x-stat-card :label="__('reports.metrics.net_profit')" :value="\App\Support\Currency::idr($summary['net_profit'])" icon="chart-bar" :accent="$summary['net_profit'] >= 0 ? 'emerald' : 'rose'" />
+        <x-stat-card :label="__('reports.metrics.receivables')" :value="\App\Support\Currency::idr($summary['unpaid_completed_amount'] ?? 0)" icon="exclamation-triangle" accent="amber" :hint="__('reports.not_in_net_revenue', ['count' => $summary['unpaid_completed_count'] ?? 0])" />
     </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <div class="text-xs text-slate-500">Net Revenue</div>
-            <div class="text-xl font-bold text-slate-900 mt-1">{{ \App\Support\Currency::idr($summary['net_revenue']) }}</div>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <div class="text-xs text-slate-500">Total Expenses</div>
-            <div class="text-xl font-bold text-rose-600 mt-1">{{ \App\Support\Currency::idr($summary['total_expenses']) }}</div>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <div class="text-xs text-slate-500">Washer Commissions</div>
-            <div class="text-xl font-bold text-amber-600 mt-1">{{ \App\Support\Currency::idr($summary['washer_commissions']) }}</div>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <div class="text-xs text-slate-500">Net Profit</div>
-            <div class="text-xl font-bold {{ $summary['net_profit'] >= 0 ? 'text-emerald-600' : 'text-rose-600' }} mt-1">
-                {{ \App\Support\Currency::idr($summary['net_profit']) }}
-            </div>
-        </div>
-    </div>
-
-    <div class="bg-white rounded-xl border border-slate-200 p-5 overflow-x-auto">
-        <table class="w-full text-sm text-left">
-            <thead class="text-xs text-slate-500 uppercase border-b border-slate-200">
-                <tr>
-                    @foreach($dataset['headers'] as $header)
-                        <th class="py-2 pr-4">{{ $header }}</th>
+    <x-table>
+        <thead>
+            <tr>
+                @foreach($dataset['headers'] as $header)
+                    <th>{{ $header }}</th>
+                @endforeach
+            </tr>
+        </thead>
+        <tbody class="tabular-nums">
+            @forelse($dataset['rows'] as $row)
+                <tr class="{{ $loop->last && $type === 'washer_commissions' ? 'font-bold bg-slate-50' : '' }}">
+                    @foreach($row as $cell)
+                        <td class="py-2 pr-4">{{ $cell }}</td>
                     @endforeach
                 </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-                @forelse($dataset['rows'] as $row)
-                    <tr>
-                        @foreach($row as $cell)
-                            <td class="py-2 pr-4">{{ $cell }}</td>
-                        @endforeach
-                    </tr>
-                @empty
-                    <tr>
-                        <td colspan="{{ count($dataset['headers']) }}" class="py-6 text-center text-slate-500">No data available for selected period.</td>
-                    </tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
+            @empty
+                <tr>
+                    <td colspan="{{ count($dataset['headers']) }}">
+                        <x-empty-state icon="chart-bar" :title="__('reports.no_data')" />
+                    </td>
+                </tr>
+            @endforelse
+        </tbody>
+    </x-table>
 </div>
 @endsection

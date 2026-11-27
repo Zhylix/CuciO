@@ -43,6 +43,7 @@ class TransactionCalculationTest extends TestCase
             'payment_status' => 'paid',
             'payment_method' => 'qris',
             'discount_amount' => 15000,
+            'discount_reason' => 'Diskon promo akhir pekan',
             'items' => [
                 ['service_id' => $wash->id, 'quantity' => 1, 'washer_id' => $washer->id],
                 ['service_id' => $wax->id, 'quantity' => 2, 'washer_id' => $washer->id],
@@ -63,18 +64,19 @@ class TransactionCalculationTest extends TestCase
 
     public function test_discount_cannot_exceed_subtotal(): void
     {
-        $cashier = User::factory()->create(['is_active' => true]);
-        $cashier->assignRole('cashier');
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
 
         $vt = VehicleType::factory()->create();
         $service = Service::factory()->create(['price' => 25000]);
 
-        $this->actingAs($cashier)->post(route('transactions.store'), [
+        $this->actingAs($owner)->post(route('transactions.store'), [
             'plate_number' => 'B 1234 ABC',
             'vehicle_type_id' => $vt->id,
             'payment_status' => 'paid',
             'payment_method' => 'cash',
             'discount_amount' => 100000,
+            'discount_reason' => 'Gratis pelanggan VIP',
             'items' => [
                 ['service_id' => $service->id, 'quantity' => 1],
             ],

@@ -96,6 +96,22 @@ class SecurityAndFinalizationTest extends TestCase
         $this->assertAuthenticatedAs($owner);
     }
 
+    public function test_two_factor_settings_renders_qr_code_and_localized_labels(): void
+    {
+        $owner = User::factory()->create([
+            'locale' => 'id',
+            'is_active' => true,
+        ]);
+        $owner->assignRole('owner');
+
+        $response = $this->actingAs($owner)->get(route('two-factor.settings'));
+
+        $response->assertOk();
+        $response->assertSee('<svg', false);
+        $response->assertSee('Autentikasi Dua Faktor (Owner)');
+        $response->assertSee('Aktifkan 2FA');
+    }
+
     public function test_activity_log_viewer_is_restricted_to_owner(): void
     {
         $owner = User::factory()->create(['is_active' => true]);
@@ -121,7 +137,7 @@ class SecurityAndFinalizationTest extends TestCase
 
         // 1. POS Transaction
         $this->actingAs($owner)->post(route('transactions.store'), [
-            'plate_number' => 'B 9999 E2E',
+            'plate_number' => 'B 9999 ETE',
             'vehicle_type_id' => $vt->id,
             'payment_status' => 'paid',
             'payment_method' => 'qris',

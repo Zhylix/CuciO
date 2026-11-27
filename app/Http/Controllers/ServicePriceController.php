@@ -33,8 +33,28 @@ class ServicePriceController extends Controller
     {
         Gate::authorize('create', ServicePrice::class);
 
+        $validated = $request->validated();
+        $user = $request->user();
+
+        if (! $user->isOwner()) {
+            $service = Service::findOrFail($validated['service_id']);
+
+            ServicePriceRequest::create([
+                'service_id' => $service->id,
+                'vehicle_type_id' => $validated['vehicle_type_id'],
+                'action' => 'update_price',
+                'requested_by' => $user->id,
+                'current_price' => $service->price,
+                'proposed_price' => (int) $validated['price'],
+                'reason' => $validated['reason'] ?? 'Pengajuan tarif baru per jenis kendaraan',
+                'status' => 'pending',
+            ]);
+
+            return back()->with('success', __('app.price_request_submitted'));
+        }
+
         ServicePrice::create([
-            ...$request->validated(),
+            ...$validated,
             'is_active' => $request->boolean('is_active', true),
         ]);
 
@@ -76,6 +96,23 @@ class ServicePriceController extends Controller
     public function destroy(ServicePrice $servicePrice): RedirectResponse
     {
         Gate::authorize('delete', $servicePrice);
+
+        $user = auth()->user();
+
+        if ($user && ! $user->isOwner()) {
+            ServicePriceRequest::create([
+                'service_id' => $servicePrice->service_id,
+                'vehicle_type_id' => $servicePrice->vehicle_type_id,
+                'action' => 'delete_price',
+                'requested_by' => $user->id,
+                'current_price' => $servicePrice->price,
+                'proposed_price' => (int) ($servicePrice->service?->price ?? 0),
+                'reason' => request('reason', 'Pengajuan penghapusan tarif khusus kendaraan'),
+                'status' => 'pending',
+            ]);
+
+            return back()->with('success', __('app.price_request_submitted'));
+        }
 
         $servicePrice->delete();
 

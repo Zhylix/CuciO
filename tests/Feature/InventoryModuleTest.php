@@ -43,7 +43,8 @@ class InventoryModuleTest extends TestCase
             ->assertRedirect(route('inventory-purchases.index'));
 
         $this->assertEquals(600.0, (float) $item->fresh()->current_stock);
-        $this->assertSame(30, $item->fresh()->unit_cost);
+        // Moving average: (100 * 25 + 500 * 30) / 600 = 29.17 -> 29
+        $this->assertSame(29, $item->fresh()->unit_cost);
         $this->assertDatabaseHas('stock_movements', [
             'inventory_item_id' => $item->id,
             'type' => 'purchase',

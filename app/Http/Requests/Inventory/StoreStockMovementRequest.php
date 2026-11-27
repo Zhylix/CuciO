@@ -26,7 +26,12 @@ class StoreStockMovementRequest extends FormRequest
             'inventory_item_id' => ['required', 'exists:inventory_items,id'],
             'type' => ['required', 'string', Rule::in(['purchase', 'usage', 'adjustment'])],
             'quantity' => ['required', 'numeric', 'not_in:0'],
-            'unit_cost' => ['nullable', 'integer', 'min:0'],
+            'unit_cost' => [
+                Rule::requiredIf(fn () => $this->input('type') === 'purchase'),
+                'nullable',
+                'integer',
+                Rule::when($this->input('type') === 'purchase', ['min:1'], ['min:0']),
+            ],
             'notes' => ['nullable', 'string', 'max:500'],
         ];
     }

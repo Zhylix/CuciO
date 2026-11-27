@@ -10,6 +10,7 @@ use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class InventoryService
@@ -23,7 +24,12 @@ class InventoryService
         return DB::transaction(function () use ($data, $actor): InventoryPurchase {
             $item = InventoryItem::findOrFail($data['inventory_item_id']);
             $qty = abs((float) $data['quantity']);
-            $unitCost = (int) $data['unit_cost'];
+            $unitCost = (int) ($data['unit_cost'] ?? 0);
+            if ($unitCost <= 0) {
+                throw ValidationException::withMessages([
+                    'unit_cost' => 'Harga beli satuan harus lebih dari Rp 0.',
+                ]);
+            }
             $totalCost = (int) round($qty * $unitCost);
 
             $purchase = InventoryPurchase::create([
@@ -129,14 +135,30 @@ class InventoryService
         ?string $notes = null,
         bool $rejectIfInsufficient = true
     ): StockMovement {
+        if ($type === 'purchase' && $actor !== null) {
+            $purchase = $this->recordPurchase([
+                'purchase_date' => now()->toDateString(),
+                'inventory_item_id' => $item->id,
+                'quantity' => abs($quantity),
+                'unit_cost' => $unitCost ?? 0,
+                'supplier_id' => $item->supplier_id,
+                'notes' => $notes,
+            ], $actor);
+
+            return StockMovement::query()
+                ->where('reference_type', InventoryPurchase::class)
+                ->where('reference_id', $purchase->id)
+                ->latest('id')
+                ->firstOrFail();
+        }
+
         return DB::transaction(function () use ($item, $type, $quantity, $actor, $unitCost, $referenceType, $referenceId, $notes, $rejectIfInsufficient): StockMovement {
             $quantityChange = match ($type) {
-                'purchase' => abs($quantity),
                 'usage' => -abs($quantity),
                 default => $quantity,
             };
 
-            $movement = $this->applyStockChange(
+            return $this->applyStockChange(
                 item: $item,
                 type: $type,
                 quantityChange: $quantityChange,
@@ -148,15 +170,37 @@ class InventoryService
                 movedAt: null,
                 rejectIfInsufficient: $rejectIfInsufficient
             );
+        });
+    }
 
-            if ($type === 'purchase') {
-                $effectiveCost = $unitCost ?? (int) $item->fresh()->unit_cost;
-                $totalPurchaseCost = (int) round(abs($quantityChange) * $effectiveCost);
-                $this->expenseService->recordInventoryPurchase($movement, $totalPurchaseCost, $actor);
+    public function restoreForVoidedTransaction(Transaction $transaction, ?User $actor = null, string $reason = ''): void
+    {
+        $usages = StockMovement::query()
+            ->where('reference_type', Transaction::class)
+            ->where('reference_id', $transaction->id)
+            ->where('type', 'usage')
+            ->where('quantity_change', '<', 0)
+            ->with('inventoryItem')
+            ->get();
+
+        foreach ($usages as $usage) {
+            if (! $usage->inventoryItem) {
+                continue;
             }
 
-            return $movement;
-        });
+            $this->applyStockChange(
+                item: $usage->inventoryItem,
+                type: 'void_return',
+                quantityChange: abs((float) $usage->quantity_change),
+                actor: $actor,
+                unitCost: null,
+                referenceType: Transaction::class,
+                referenceId: $transaction->id,
+                notes: "Void return {$transaction->invoice_number}" . ($reason !== '' ? ": {$reason}" : ''),
+                movedAt: null,
+                rejectIfInsufficient: false
+            );
+        }
     }
 
     public function deductForTransaction(Transaction $transaction, ?User $actor = null): void
@@ -177,6 +221,17 @@ class InventoryService
             foreach ($lockedTx->items as $item) {
                 $service = $item->service;
                 if (! $service) {
+                    continue;
+                }
+
+                if ($service->recipes->isEmpty()) {
+                    Log::warning('Service has no inventory recipe; skipping stock deduction', [
+                        'transaction_id' => $lockedTx->id,
+                        'invoice_number' => $lockedTx->invoice_number,
+                        'service_id' => $service->id,
+                        'service_name' => $service->name,
+                    ]);
+
                     continue;
                 }
 
@@ -230,11 +285,24 @@ class InventoryService
             ]);
         }
 
-        $stockAfter = max(0, $rawAfter);
+        $stockAfter = $rawAfter;
+
+        $newUnitCost = (int) $lockedItem->unit_cost;
+        if ($type === 'purchase' && $unitCost !== null) {
+            $purchaseQty = abs($quantityChange);
+            if ($stockBefore <= 0 || ($stockBefore + $purchaseQty) <= 0) {
+                $newUnitCost = $unitCost;
+            } else {
+                $newUnitCost = (int) round(
+                    (($stockBefore * (int) $lockedItem->unit_cost) + ($purchaseQty * $unitCost))
+                    / ($stockBefore + $purchaseQty)
+                );
+            }
+        }
 
         $lockedItem->update([
             'current_stock' => $stockAfter,
-            'unit_cost' => ($type === 'purchase' && $unitCost !== null) ? $unitCost : $lockedItem->unit_cost,
+            'unit_cost' => $newUnitCost,
         ]);
 
         return StockMovement::create([

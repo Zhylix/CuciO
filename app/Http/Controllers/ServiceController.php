@@ -48,9 +48,13 @@ class ServiceController extends Controller
     {
         Gate::authorize('create', Service::class);
 
-        $this->serviceCatalog->createService($request->validated());
+        $this->serviceCatalog->createService($request->validated(), $request->user());
 
-        return redirect()->route('services.index')->with('success', __('app.saved_successfully'));
+        $message = $request->user()->isOwner()
+            ? __('app.saved_successfully')
+            : __('app.price_request_submitted');
+
+        return redirect()->route('services.index')->with('success', $message);
     }
 
     public function edit(Service $service): View

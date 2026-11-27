@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Exports\CarWashReportExport;
+use App\Models\Washer;
 use App\Services\ReportService;
+use App\Support\DateTimeHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -18,21 +20,22 @@ class ReportController extends Controller
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate] = $this->resolveParams($request);
+        [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
 
         $summary = $reportService->getSummary($startDate, $endDate);
-        $dataset = $reportService->getReportDataset($type, $startDate, $endDate);
-        $reportTypes = ReportService::REPORT_TYPES;
+        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId);
+        $reportTypes = ReportService::localizedReportTypes();
+        $washers = Washer::orderBy('name')->get(['id', 'name']);
 
-        return view('reports.index', compact('type', 'summary', 'dataset', 'reportTypes'));
+        return view('reports.index', compact('type', 'summary', 'dataset', 'reportTypes', 'washers', 'washerId'));
     }
 
     public function exportExcel(Request $request, ReportService $reportService): BinaryFileResponse
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate] = $this->resolveParams($request);
-        $dataset = $reportService->getReportDataset($type, $startDate, $endDate);
+        [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
+        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId);
 
         $filename = sprintf('%s_%s_to_%s.xlsx', $type, $startDate->toDateString(), $endDate->toDateString());
 
@@ -46,14 +49,16 @@ class ReportController extends Controller
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate] = $this->resolveParams($request);
-        $dataset = $reportService->getReportDataset($type, $startDate, $endDate);
+        [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
+        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId);
+        $dateFormat = app()->getLocale() === 'id' ? 'd/m/Y' : 'Y-m-d';
+        $dateTimeFormat = app()->getLocale() === 'id' ? 'd/m/Y H:i:s' : 'Y-m-d H:i:s';
 
         $pdf = Pdf::loadView('reports.pdf', [
             'dataset' => $dataset,
-            'startDate' => $startDate->toDateString(),
-            'endDate' => $endDate->toDateString(),
-            'generatedAt' => now('Asia/Jakarta')->format('Y-m-d H:i:s') . ' WIB',
+            'startDate' => $startDate->format($dateFormat),
+            'endDate' => $endDate->format($dateFormat),
+            'generatedAt' => DateTimeHelper::formatDisplay(now(), $dateTimeFormat) . ' WIB',
         ]);
 
         $filename = sprintf('%s_%s_to_%s.pdf', $type, $startDate->toDateString(), $endDate->toDateString());
@@ -80,6 +85,8 @@ class ReportController extends Controller
             $endDate = $startDate->copy();
         }
 
-        return [$type, $startDate, $endDate];
+        $washerId = $request->filled('washer_id') ? $request->integer('washer_id') : null;
+
+        return [$type, $startDate, $endDate, $washerId];
     }
 }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <title>{{ $dataset['title'] }}</title>
@@ -13,8 +13,8 @@
     </style>
 </head>
 <body>
-    <h1>CuciO — {{ $dataset['title'] }}</h1>
-    <div class="meta">Period: {{ $startDate }} to {{ $endDate }} | Generated: {{ $generatedAt }}</div>
+    <h1>{{ __('app.app_name') }} — {{ $dataset['title'] }}</h1>
+    <div class="meta">{{ __('reports.period') }}: {{ $startDate }} {{ __('reports.to') }} {{ $endDate }} | {{ __('reports.generated_at') }}: {{ $generatedAt }}</div>
 
     <table>
         <thead>
@@ -33,7 +33,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="{{ count($dataset['headers']) }}">No data available.</td>
+                    <td colspan="{{ count($dataset['headers']) }}">{{ __('reports.no_data') }}</td>
                 </tr>
             @endforelse
         </tbody>

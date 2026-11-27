@@ -22,7 +22,7 @@ class UpdateServicePriceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'price' => ['required', 'integer', 'min:0'],
+            'price' => ['required', 'integer', 'min:1'],
             'is_active' => ['nullable', 'boolean'],
             'reason' => ['nullable', 'string', 'max:500'],
         ];
