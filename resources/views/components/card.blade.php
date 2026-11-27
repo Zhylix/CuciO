@@ -10,7 +10,7 @@
             @isset($header)
                 {{ $header }}
             @else
-                <div class="min-w-0">
+                <div class="flex-1 min-w-0">
                     @if($title)
                         <h2 class="text-sm font-semibold text-slate-900 truncate">{{ $title }}</h2>
                     @endif

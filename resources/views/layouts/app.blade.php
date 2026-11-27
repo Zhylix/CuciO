@@ -175,15 +175,15 @@
 
         <!-- Main Content -->
         <div class="flex-1 flex flex-col min-w-0">
-            <header class="sticky top-0 z-20 min-h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
-                <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+            <header class="sticky top-0 z-20 min-h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-4 print:hidden">
+                <div class="flex-1 flex items-center gap-1.5 sm:gap-3 min-w-0">
                     <button type="button" @click="sidebarOpen = !sidebarOpen" class="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition cursor-pointer shrink-0" aria-label="Toggle sidebar">
                         <x-icon name="bars-3" class="w-5 h-5" />
                     </button>
-                    <h1 class="font-bold text-slate-900 tracking-tight truncate">@yield('title', __('app.dashboard'))</h1>
+                    <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">@yield('title', __('app.dashboard'))</h1>
                 </div>
 
-                <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                <div class="flex items-center gap-1 sm:gap-2.5 shrink-0">
                     <button type="button"
                             @click="$dispatch('open-command-palette')"
                             class="hidden md:inline-flex items-center gap-2 min-h-[44px] lg:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-xs text-slate-600 transition cursor-pointer">
@@ -194,9 +194,12 @@
 
                     @can('pos.access')
                         @if(!request()->routeIs('pos.*'))
-                            <x-button :href="route('pos.index')" variant="primary" size="sm" class="hidden sm:inline-flex">
-                                <x-icon name="plus" class="w-4 h-4" />
-                                <span>{{ __('nav.pos') }}</span>
+                            <x-button :href="route('pos.index')" variant="primary" size="sm"
+                                      class="min-w-[44px] sm:min-w-0 px-2.5 sm:px-3.5"
+                                      :aria-label="__('nav.pos')"
+                                      :title="__('nav.pos')">
+                                <x-icon name="plus" class="w-4 h-4 shrink-0" />
+                                <span class="hidden sm:inline">{{ __('nav.pos') }}</span>
                             </x-button>
                         @endif
                     @endcan
@@ -205,7 +208,7 @@
                     <form action="{{ route('locale.update') }}" method="POST" class="flex items-center">
                         @csrf
                         <select name="locale" onchange="this.form.submit()" aria-label="{{ __('app.language') }}"
-                                class="min-h-[44px] lg:min-h-0 text-base sm:text-xs rounded-lg border border-slate-200 bg-slate-50 px-2 sm:px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer max-w-[76px] sm:max-w-none">
+                                class="min-h-[44px] lg:min-h-0 text-sm sm:text-xs rounded-lg border border-slate-200 bg-slate-50 px-1.5 sm:px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer max-w-[68px] sm:max-w-none">
                             <option value="id" @selected(app()->getLocale() === 'id')>ID</option>
                             <option value="en" @selected(app()->getLocale() === 'en')>EN</option>
                         </select>
@@ -213,7 +216,7 @@
 
                     <form action="{{ route('logout') }}" method="POST">
                         @csrf
-                        <button type="submit" class="min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 active:bg-rose-100 px-2.5 sm:px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition cursor-pointer" aria-label="{{ __('app.logout') }}">
+                        <button type="submit" class="min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 active:bg-rose-100 px-2 sm:px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition cursor-pointer" aria-label="{{ __('app.logout') }}">
                             <x-icon name="arrow-right-on-rectangle" class="w-4 h-4" />
                             <span class="hidden sm:inline">{{ __('app.logout') }}</span>
                         </button>

@@ -6,7 +6,11 @@
 ])
 
 @php
-    $base = 'inline-flex items-center justify-center gap-2 font-semibold rounded-lg transition-colors duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
+    $customClass = (string) $attributes->get('class', '');
+    $hasDisplay = preg_match('/\b(hidden|block|inline-block|flex|inline-flex|grid|inline-grid)\b/', $customClass) === 1;
+    $displayClass = $hasDisplay ? '' : 'inline-flex ';
+
+    $base = $displayClass . 'items-center justify-center gap-2 font-semibold rounded-lg transition-colors duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
 
     $variants = [
         'primary' => 'bg-brand-700 text-white hover:bg-brand-800 active:bg-brand-900 focus-visible:ring-brand-500 shadow-xs',

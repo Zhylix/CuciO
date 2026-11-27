@@ -51,7 +51,7 @@
                     <h3 class="text-base font-semibold text-slate-900">{{ $title }}</h3>
                 @endisset
 
-                <button type="button" @click="open = false" class="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition cursor-pointer" aria-label="Close">
+                <button type="button" @click="open = false" class="shrink-0 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition cursor-pointer" aria-label="Close">
                     <x-icon name="x-mark" class="w-5 h-5" />
                 </button>
             </div>
