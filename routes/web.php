@@ -95,6 +95,7 @@ Route::middleware('auth')->group(function (): void {
     Route::resource('users', UserController::class)->except(['show']);
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
     Route::get('/sync-status', [SyncStatusController::class, 'index'])->name('sync-status.index');
+    Route::get('/sync-status/latest', [SyncStatusController::class, 'latest'])->name('sync-status.latest');
     Route::post('/sync-status/sync-now', [SyncStatusController::class, 'syncNow'])->name('sync-status.sync-now');
     Route::post('/sync-status/rebuild', [SyncStatusController::class, 'rebuild'])->name('sync-status.rebuild');
     Route::post('/sync-status/retry/{uuid}', [SyncStatusController::class, 'retryFailed'])->name('sync-status.retry');

@@ -3,7 +3,55 @@
 @section('title', __('app.sync_status'))
 
 @section('content')
-<div class="space-y-6">
+<div class="space-y-6"
+     x-data="{
+         lastLogId: {{ (int) ($latestLog?->id ?? 0) }},
+         pendingJobs: {{ (int) $pendingJobsCount }},
+         polling: null,
+         successTemplate: @js(__('app.sync_success_toast')),
+         failedTemplate: @js(__('app.sync_failed_toast')),
+         genericError: @js(__('app.sync_failed_generic')),
+         init() {
+             if (this.pendingJobs > 0 || @js((bool) session('success'))) {
+                 this.startPolling();
+             }
+         },
+         startPolling() {
+             if (this.polling) return;
+             this.polling = setInterval(() => this.checkLatest(), 3000);
+         },
+         async checkLatest() {
+             try {
+                 const res = await fetch('{{ route('sync-status.latest') }}', {
+                     headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                 });
+                 if (!res.ok) return;
+                 const data = await res.json();
+                 this.pendingJobs = data.pending_jobs_count ?? 0;
+
+                 if (data.latest_log && data.latest_log.id > this.lastLogId) {
+                     this.lastLogId = data.latest_log.id;
+                     const log = data.latest_log;
+                     if (log.status === 'success') {
+                         const msg = this.successTemplate
+                             .replace(':tab', log.tab_name || '-')
+                             .replace(':rows', log.rows_affected ?? 0);
+                         this.$dispatch('toast', { variant: 'success', message: msg });
+                     } else if (log.status === 'failed') {
+                         const msg = this.failedTemplate
+                             .replace(':tab', log.tab_name || '-')
+                             .replace(':error', log.error_message || this.genericError);
+                         this.$dispatch('toast', { variant: 'danger', message: msg });
+                     }
+                 }
+
+                 if (this.pendingJobs === 0 && this.polling) {
+                     clearInterval(this.polling);
+                     this.polling = null;
+                 }
+             } catch (e) {}
+         }
+     }">
     @if(! $isConfigured)
         <x-alert variant="warning" :title="__('app.sheets_not_configured_title')">
             <p>{{ __('app.sheets_not_configured_banner') }}</p>
@@ -35,7 +83,7 @@
                 <x-badge :variant="$sheetsEnabled ? 'success' : 'warning'" dot>
                     {{ $sheetsEnabled ? __('app.sync_enabled') : __('app.sync_disabled') }}
                 </x-badge>
-                <span class="text-xs text-slate-500 tabular-nums">{{ __('app.queue_status') }}: {{ $pendingJobsCount }}</span>
+                <span class="text-xs text-slate-500 tabular-nums">{{ __('app.queue_status') }}: <span x-text="pendingJobs">{{ $pendingJobsCount }}</span></span>
             </div>
 
             <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full sm:w-auto">

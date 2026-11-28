@@ -6,6 +6,7 @@ use App\Jobs\Sheets\SyncModelToSheetJob;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Service;
+use App\Models\SheetSyncLog;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VehicleType;
@@ -109,5 +110,49 @@ class SheetsSyncFase5Test extends TestCase
         ]);
 
         Queue::assertPushedOn('sheets', SyncModelToSheetJob::class);
+    }
+
+    public function test_sync_status_latest_endpoint_returns_latest_log_and_pending_count(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $log = SheetSyncLog::create([
+            'job_name' => 'App\\Jobs\\Sheets\\SyncSheetsSummaryJob',
+            'tab_name' => 'Monthly Summary',
+            'action' => 'sync',
+            'status' => 'success',
+            'rows_affected' => 12,
+            'retry_count' => 0,
+            'started_at' => now(),
+            'finished_at' => now(),
+        ]);
+
+        $this->actingAs($owner)
+            ->getJson(route('sync-status.latest'))
+            ->assertOk()
+            ->assertJson([
+                'pending_jobs_count' => 0,
+                'latest_log' => [
+                    'id' => $log->id,
+                    'tab_name' => 'Monthly Summary',
+                    'status' => 'success',
+                    'rows_affected' => 12,
+                ],
+            ]);
+    }
+
+    public function test_sync_now_flashes_error_toast_when_not_configured(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        config()->set('sheets.enabled', false);
+
+        $this->actingAs($owner)
+            ->post(route('sync-status.sync-now'))
+            ->assertRedirect()
+            ->assertSessionHas('error')
+            ->assertSessionHasErrors('sheets');
     }
 }

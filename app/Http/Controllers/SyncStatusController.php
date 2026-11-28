@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\Sheets\RebuildSheetsJob;
 use App\Jobs\Sheets\SyncSheetsSummaryJob;
 use App\Models\SheetSyncLog;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -53,7 +54,9 @@ class SyncStatusController extends Controller
                 'finished_at' => now(),
             ]);
 
-            return back()->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
+            return back()
+                ->with('error', __('app.sheets_not_configured_banner'))
+                ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
         SyncSheetsSummaryJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
@@ -79,7 +82,9 @@ class SyncStatusController extends Controller
                 'finished_at' => now(),
             ]);
 
-            return back()->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
+            return back()
+                ->with('error', __('app.sheets_not_configured_banner'))
+                ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
         RebuildSheetsJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
@@ -94,6 +99,24 @@ class SyncStatusController extends Controller
         Artisan::call('queue:retry', ['id' => [$uuid]]);
 
         return back()->with('success', __('app.retry_dispatched'));
+    }
+
+    public function latest(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
+
+        $latestLog = SheetSyncLog::latest()->first();
+
+        return response()->json([
+            'pending_jobs_count' => DB::table('jobs')->count(),
+            'latest_log' => $latestLog ? [
+                'id' => $latestLog->id,
+                'tab_name' => $latestLog->tab_name ?? '-',
+                'status' => $latestLog->status,
+                'rows_affected' => (int) $latestLog->rows_affected,
+                'error_message' => $latestLog->error_message,
+            ] : null,
+        ]);
     }
 
     /**
