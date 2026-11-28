@@ -80,6 +80,7 @@ class GoogleSheetsClient implements SheetsClientInterface
 
         $clearResponse = Http::withToken($token)
             ->timeout(20)
+            ->withBody('{}', 'application/json')
             ->post(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedTab}!A:Z:clear");
 
         if ($clearResponse->failed()) {
@@ -153,6 +154,7 @@ class GoogleSheetsClient implements SheetsClientInterface
 
         $response = Http::withToken($this->accessToken())
             ->timeout(20)
+            ->withBody('{}', 'application/json')
             ->post(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedRange}:clear");
 
         if ($response->failed()) {
