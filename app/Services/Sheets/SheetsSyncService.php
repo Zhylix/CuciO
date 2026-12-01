@@ -91,6 +91,7 @@ class SheetsSyncService
             ]);
 
             if ($model instanceof Expense) {
+                $this->syncExpenses($jobName);
                 $this->syncExpenseSummary($jobName);
             }
         } catch (Throwable $e) {
@@ -140,9 +141,41 @@ class SheetsSyncService
                 }
             });
 
-        $summaryRows = $this->formatter->formatExpenseCategorySummaryRows($this->getExpenseCategorySubtotals());
-        $totalDataRows = max(count($expenseRows), count($summaryRows));
+        $subtotals = $this->getExpenseCategorySubtotals();
+        $summaryRows = $this->formatter->formatExpenseCategorySummaryRows($subtotals);
         $emptyExpenseCols = array_fill(0, count($expenseHeaders), '');
+
+        // Append per-category subtotal & grand total rows below the main expense table (aligned to Amount column E)
+        if ($expenseRows !== [] && $subtotals->isNotEmpty()) {
+            $expenseRows[] = $emptyExpenseCols;
+            $expenseRows[] = ['', '', 'SUBTOTAL PER CATEGORY', 'Category (Items)', 'Subtotal (IDR)', '', '', ''];
+
+            foreach ($subtotals as $item) {
+                $expenseRows[] = [
+                    '',
+                    '',
+                    $item['code'],
+                    $item['name'].' ('.$item['count'].' item)',
+                    $item['subtotal'],
+                    '',
+                    '',
+                    '',
+                ];
+            }
+
+            $expenseRows[] = [
+                '',
+                '',
+                '',
+                'TOTAL ('.$subtotals->sum('count').' item)',
+                (int) $subtotals->sum('subtotal'),
+                '',
+                '',
+                '',
+            ];
+        }
+
+        $totalDataRows = max(count($expenseRows), count($summaryRows));
 
         $rows = [array_merge($expenseHeaders, [''], $summaryHeaders)];
 

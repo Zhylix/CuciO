@@ -233,6 +233,12 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertSame(['OPS', 'Operasional', 1, 50000], array_slice($expensesRows[2], 9, 4));
         $this->assertSame(['', 'TOTAL', 3, 250000], array_slice($expensesRows[3], 9, 4));
 
+        // Expenses tab also includes per-category subtotal & total rows below the main table (A:H)
+        $this->assertSame(['', '', 'SUBTOTAL PER CATEGORY', 'Category (Items)', 'Subtotal (IDR)', '', '', ''], array_slice($expensesRows[5], 0, 8));
+        $this->assertSame(['', '', 'UTILITIES', 'Listrik & Air (2 item)', 200000, '', '', ''], array_slice($expensesRows[6], 0, 8));
+        $this->assertSame(['', '', 'OPS', 'Operasional (1 item)', 50000, '', '', ''], array_slice($expensesRows[7], 0, 8));
+        $this->assertSame(['', '', '', 'TOTAL (3 item)', 250000, '', '', ''], array_slice($expensesRows[8], 0, 8));
+
         // Dedicated Expense Summary tab
         $summaryRows = $captured['Expense Summary'] ?? [];
         $this->assertSame(['Category Code', 'Category Name', 'Item Count', 'Subtotal (IDR)'], $summaryRows[0] ?? null);
