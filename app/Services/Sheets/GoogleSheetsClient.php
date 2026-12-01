@@ -9,6 +9,7 @@ use RuntimeException;
 class GoogleSheetsClient implements SheetsClientInterface
 {
     private const BASE_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
+
     private const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 
     /** @var array<string, int>|null */
@@ -26,12 +27,12 @@ class GoogleSheetsClient implements SheetsClientInterface
 
         $response = Http::withToken($token)
             ->timeout(20)
-            ->get(self::BASE_URL . "/{$spreadsheetId}", [
+            ->get(self::BASE_URL."/{$spreadsheetId}", [
                 'fields' => 'properties.title,sheets.properties.title',
             ]);
 
         if ($response->failed()) {
-            throw new RuntimeException('Google Sheets API error: ' . $response->body());
+            throw new RuntimeException('Google Sheets API error: '.$response->body());
         }
 
         $data = $response->json();
@@ -66,44 +67,54 @@ class GoogleSheetsClient implements SheetsClientInterface
 
         $response = Http::withToken($this->accessToken())
             ->timeout(20)
-            ->post(self::BASE_URL . "/{$this->spreadsheetId()}:batchUpdate", [
+            ->post(self::BASE_URL."/{$this->spreadsheetId()}:batchUpdate", [
                 'requests' => $requests,
             ]);
 
         if ($response->failed()) {
-            throw new RuntimeException('Failed to create Google Sheet tabs: ' . $response->body());
+            throw new RuntimeException('Failed to create Google Sheet tabs: '.$response->body());
         }
+
+        $this->sheetIdsCache = null;
     }
 
     public function replaceTab(string $tabName, array $rows): void
     {
+        if ($this->resolveSheetId($tabName) === null) {
+            $this->ensureTabsExist([$tabName]);
+        }
+
         $spreadsheetId = $this->spreadsheetId();
         $token = $this->accessToken();
-        $encodedTab = rawurlencode($tabName);
+        $clearRange = $this->formatRange($tabName, 'A:Z');
+        $encodedClearRange = rawurlencode($clearRange);
 
         $clearResponse = Http::withToken($token)
             ->timeout(20)
             ->withBody('{}', 'application/json')
-            ->post(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedTab}!A:Z:clear");
+            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedClearRange}:clear");
 
         if ($clearResponse->failed()) {
-            throw new RuntimeException("Failed to clear tab [{$tabName}]: " . $clearResponse->body());
+            throw new RuntimeException("Failed to clear tab [{$tabName}]: ".$clearResponse->body());
         }
 
         if ($rows === []) {
             return;
         }
 
+        $writeRange = $this->formatRange($tabName, 'A1');
+        $encodedWriteRange = rawurlencode($writeRange);
+
         $updateResponse = Http::withToken($token)
             ->timeout(30)
-            ->put(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedTab}!A1?valueInputOption=USER_ENTERED", [
-                'range' => "{$tabName}!A1",
+            ->put(self::BASE_URL."/{$spreadsheetId}/values/{$encodedWriteRange}?valueInputOption=USER_ENTERED", [
+                'range' => $writeRange,
                 'majorDimension' => 'ROWS',
                 'values' => $rows,
             ]);
 
         if ($updateResponse->failed()) {
-            throw new RuntimeException("Failed to write tab [{$tabName}]: " . $updateResponse->body());
+            throw new RuntimeException("Failed to write tab [{$tabName}]: ".$updateResponse->body());
         }
 
         $this->formatTab($tabName, $rows[0] ?? [], count($rows));
@@ -112,18 +123,19 @@ class GoogleSheetsClient implements SheetsClientInterface
     public function appendRow(string $tabName, array $row): ?int
     {
         $spreadsheetId = $this->spreadsheetId();
-        $encodedTab = rawurlencode($tabName);
+        $appendRange = $this->formatRange($tabName, 'A1');
+        $encodedRange = rawurlencode($appendRange);
 
         $response = Http::withToken($this->accessToken())
             ->timeout(20)
-            ->post(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedTab}!A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS", [
-                'range' => "{$tabName}!A1",
+            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS", [
+                'range' => $appendRange,
                 'majorDimension' => 'ROWS',
                 'values' => [$row],
             ]);
 
         if ($response->failed()) {
-            throw new RuntimeException("Failed to append row to [{$tabName}]: " . $response->body());
+            throw new RuntimeException("Failed to append row to [{$tabName}]: ".$response->body());
         }
 
         $updatedRange = (string) ($response->json('updates.updatedRange') ?? '');
@@ -137,34 +149,40 @@ class GoogleSheetsClient implements SheetsClientInterface
     public function updateRow(string $tabName, int $rowNumber, array $row): void
     {
         $spreadsheetId = $this->spreadsheetId();
-        $encodedRange = rawurlencode("{$tabName}!A{$rowNumber}");
+        $range = $this->formatRange($tabName, "A{$rowNumber}");
+        $encodedRange = rawurlencode($range);
 
         $response = Http::withToken($this->accessToken())
             ->timeout(20)
-            ->put(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedRange}?valueInputOption=USER_ENTERED", [
-                'range' => "{$tabName}!A{$rowNumber}",
+            ->put(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}?valueInputOption=USER_ENTERED", [
+                'range' => $range,
                 'majorDimension' => 'ROWS',
                 'values' => [$row],
             ]);
 
         if ($response->failed()) {
-            throw new RuntimeException("Failed to update row {$rowNumber} in [{$tabName}]: " . $response->body());
+            throw new RuntimeException("Failed to update row {$rowNumber} in [{$tabName}]: ".$response->body());
         }
     }
 
     public function deleteRow(string $tabName, int $rowNumber): void
     {
         $spreadsheetId = $this->spreadsheetId();
-        $encodedRange = rawurlencode("{$tabName}!A{$rowNumber}:Z{$rowNumber}");
+        $encodedRange = rawurlencode($this->formatRange($tabName, "A{$rowNumber}:Z{$rowNumber}"));
 
         $response = Http::withToken($this->accessToken())
             ->timeout(20)
             ->withBody('{}', 'application/json')
-            ->post(self::BASE_URL . "/{$spreadsheetId}/values/{$encodedRange}:clear");
+            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}:clear");
 
         if ($response->failed()) {
-            throw new RuntimeException("Failed to clear row {$rowNumber} in [{$tabName}]: " . $response->body());
+            throw new RuntimeException("Failed to clear row {$rowNumber} in [{$tabName}]: ".$response->body());
         }
+    }
+
+    private function formatRange(string $tabName, string $cellRange): string
+    {
+        return sprintf("'%s'!%s", str_replace("'", "''", $tabName), $cellRange);
     }
 
     private function spreadsheetId(): string
@@ -368,12 +386,12 @@ class GoogleSheetsClient implements SheetsClientInterface
 
         $response = Http::withToken($this->accessToken())
             ->timeout(20)
-            ->post(self::BASE_URL . "/{$this->spreadsheetId()}:batchUpdate", [
+            ->post(self::BASE_URL."/{$this->spreadsheetId()}:batchUpdate", [
                 'requests' => $requests,
             ]);
 
         if ($response->failed()) {
-            throw new RuntimeException("Failed to format tab [{$tabName}]: " . $response->body());
+            throw new RuntimeException("Failed to format tab [{$tabName}]: ".$response->body());
         }
     }
 
@@ -382,7 +400,7 @@ class GoogleSheetsClient implements SheetsClientInterface
         if ($this->sheetIdsCache === null || ! array_key_exists($tabName, $this->sheetIdsCache)) {
             $response = Http::withToken($this->accessToken())
                 ->timeout(20)
-                ->get(self::BASE_URL . "/{$this->spreadsheetId()}", [
+                ->get(self::BASE_URL."/{$this->spreadsheetId()}", [
                     'fields' => 'sheets.properties(sheetId,title)',
                 ]);
 
