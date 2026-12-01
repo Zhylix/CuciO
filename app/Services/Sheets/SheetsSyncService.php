@@ -3,6 +3,7 @@
 namespace App\Services\Sheets;
 
 use App\Models\Expense;
+use App\Models\ExpenseCategory;
 use App\Models\InventoryItem;
 use App\Models\InventoryPurchase;
 use App\Models\InventoryUsage;
@@ -10,6 +11,7 @@ use App\Models\SheetSyncLog;
 use App\Models\Transaction;
 use App\Services\ReportService;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Throwable;
 
 class SheetsSyncService
@@ -87,6 +89,10 @@ class SheetsSyncService
                 'status' => $this->client->isEnabled() ? 'success' : 'skipped',
                 'finished_at' => now(),
             ]);
+
+            if ($model instanceof Expense) {
+                $this->syncExpenseSummary($jobName);
+            }
         } catch (Throwable $e) {
             $log->update([
                 'status' => 'failed',
@@ -119,17 +125,32 @@ class SheetsSyncService
     public function syncExpenses(string $jobName = 'SyncExpensesSheetJob'): int
     {
         $tabName = config('sheets.tabs.expenses', 'Expenses');
-        $rows = [$this->formatter->headersFor('expenses')];
+        $expenseHeaders = $this->formatter->headersFor('expenses');
+        $summaryHeaders = $this->formatter->headersFor('expense_summary');
+
+        $expenseRows = [];
         $rowIndex = 2;
 
         Expense::with(['user', 'expenseCategory'])
             ->orderBy('expense_date')
-            ->chunk(200, function ($chunk) use (&$rows, &$rowIndex): void {
+            ->chunk(200, function ($chunk) use (&$expenseRows, &$rowIndex): void {
                 foreach ($chunk as $expense) {
-                    $rows[] = $this->formatter->formatExpense($expense);
+                    $expenseRows[] = $this->formatter->formatExpense($expense);
                     $expense->forceFill(['sheet_row_id' => $rowIndex++])->saveQuietly();
                 }
             });
+
+        $summaryRows = $this->formatter->formatExpenseCategorySummaryRows($this->getExpenseCategorySubtotals());
+        $totalDataRows = max(count($expenseRows), count($summaryRows));
+        $emptyExpenseCols = array_fill(0, count($expenseHeaders), '');
+
+        $rows = [array_merge($expenseHeaders, [''], $summaryHeaders)];
+
+        for ($i = 0; $i < $totalDataRows; $i++) {
+            $left = $expenseRows[$i] ?? $emptyExpenseCols;
+            $right = $summaryRows[$i] ?? [];
+            $rows[] = $right !== [] ? array_merge($left, [''], $right) : $left;
+        }
 
         return $this->executeAndLog($jobName, $tabName, 'replace', $rows);
     }
@@ -199,10 +220,22 @@ class SheetsSyncService
         return $this->executeAndLog($jobName, $tabName, 'summary', $rows);
     }
 
+    public function syncExpenseSummary(string $jobName = 'SyncExpenseSummaryJob'): int
+    {
+        $tabName = config('sheets.tabs.expense_summary', 'Expense Summary');
+        $rows = array_merge(
+            [$this->formatter->headersFor('expense_summary')],
+            $this->formatter->formatExpenseCategorySummaryRows($this->getExpenseCategorySubtotals())
+        );
+
+        return $this->executeAndLog($jobName, $tabName, 'summary', $rows);
+    }
+
     public function syncSummariesAndBalance(string $jobName = 'SyncSheetsSummaryJob'): void
     {
         $this->syncStockBalance($jobName);
         $this->syncMonthlySummary($jobName);
+        $this->syncExpenseSummary($jobName);
     }
 
     public function rebuildAll(string $jobName = 'RebuildSheetsJob'): void
@@ -210,10 +243,36 @@ class SheetsSyncService
         $this->client->ensureTabsExist(array_values(config('sheets.tabs', [])));
         $this->syncIncome($jobName);
         $this->syncExpenses($jobName);
+        $this->syncExpenseSummary($jobName);
         $this->syncInventoryPurchases($jobName);
         $this->syncInventoryUsage($jobName);
         $this->syncStockBalance($jobName);
         $this->syncMonthlySummary($jobName);
+    }
+
+    private function getExpenseCategorySubtotals(): Collection
+    {
+        $rows = Expense::query()
+            ->selectRaw('expense_category_id, category, COUNT(*) as items_count, SUM(amount) as subtotal')
+            ->groupBy('expense_category_id', 'category')
+            ->orderByDesc('subtotal')
+            ->get();
+
+        $categories = ExpenseCategory::withTrashed()
+            ->whereIn('id', $rows->pluck('expense_category_id')->filter()->unique())
+            ->get()
+            ->keyBy('id');
+
+        return $rows->map(function (Expense $row) use ($categories): array {
+            $cat = $row->expense_category_id ? $categories->get($row->expense_category_id) : null;
+
+            return [
+                'code' => $cat?->code ?? strtoupper((string) $row->category),
+                'name' => $cat?->name ?? ucfirst((string) $row->category),
+                'count' => (int) $row->items_count,
+                'subtotal' => (int) $row->subtotal,
+            ];
+        });
     }
 
     private function resolveTabAndRow(Model $model): array
@@ -239,7 +298,7 @@ class SheetsSyncService
                 config('sheets.tabs.stock_balance', 'Stock Balance'),
                 $this->formatter->formatStockBalance($model->loadMissing(['supplier'])),
             ],
-            default => throw new \InvalidArgumentException('Unsupported model for sheet sync: ' . $model::class),
+            default => throw new \InvalidArgumentException('Unsupported model for sheet sync: '.$model::class),
         };
     }
 

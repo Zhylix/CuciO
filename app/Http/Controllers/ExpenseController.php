@@ -31,6 +31,29 @@ class ExpenseController extends Controller
 
         $filteredTotal = (int) (clone $query)->sum('amount');
 
+        $subtotalRows = (clone $query)
+            ->reorder()
+            ->selectRaw('expense_category_id, category, COUNT(*) as items_count, SUM(amount) as subtotal')
+            ->groupBy('expense_category_id', 'category')
+            ->orderByDesc('subtotal')
+            ->get();
+
+        $subtotalCategories = ExpenseCategory::withTrashed()
+            ->whereIn('id', $subtotalRows->pluck('expense_category_id')->filter()->unique())
+            ->get()
+            ->keyBy('id');
+
+        $categorySubtotals = $subtotalRows->map(function (Expense $row) use ($subtotalCategories): array {
+            $cat = $row->expense_category_id ? $subtotalCategories->get($row->expense_category_id) : null;
+
+            return [
+                'expense_category_id' => $row->expense_category_id,
+                'name' => $cat?->name ?? __('inventory.expense_categories.'.$row->category),
+                'count' => (int) $row->items_count,
+                'subtotal' => (int) $row->subtotal,
+            ];
+        });
+
         $expenses = $query
             ->latest('expense_date')
             ->latest('id')
@@ -39,7 +62,7 @@ class ExpenseController extends Controller
 
         $categories = ExpenseCategory::where('is_active', true)->orderBy('name')->get();
 
-        return view('expenses.index', compact('expenses', 'categories', 'filteredTotal'));
+        return view('expenses.index', compact('expenses', 'categories', 'filteredTotal', 'categorySubtotals'));
     }
 
     public function store(StoreExpenseRequest $request): RedirectResponse

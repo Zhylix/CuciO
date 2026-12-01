@@ -41,6 +41,12 @@ class SheetsFormatter
                 'Paid By',
                 'Notes',
             ],
+            'expense_summary' => [
+                'Category Code',
+                'Category Name',
+                'Item Count',
+                'Subtotal (IDR)',
+            ],
             'inventory_purchases' => [
                 'ID',
                 'Purchase Date',
@@ -199,5 +205,26 @@ class SheetsFormatter
             $row['washer_commissions'],
             $row['net_profit'],
         ])->values()->all();
+    }
+
+    public function formatExpenseCategorySummaryRows(Collection $rows): array
+    {
+        $formatted = $rows->map(fn (array $row) => [
+            $row['code'],
+            $row['name'],
+            (int) $row['count'],
+            (int) $row['subtotal'],
+        ])->values()->all();
+
+        if ($formatted !== []) {
+            $formatted[] = [
+                '',
+                'TOTAL',
+                (int) $rows->sum('count'),
+                (int) $rows->sum('subtotal'),
+            ];
+        }
+
+        return $formatted;
     }
 }

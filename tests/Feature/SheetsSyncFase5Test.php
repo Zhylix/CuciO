@@ -11,6 +11,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\VehicleType;
 use App\Services\RolePermissionService;
+use App\Services\Sheets\SheetsClientInterface;
 use App\Services\Sheets\SheetsFormatter;
 use App\Services\Sheets\SheetsSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -182,5 +183,61 @@ class SheetsSyncFase5Test extends TestCase
             ->assertRedirect()
             ->assertSessionHas('error')
             ->assertSessionHasErrors('sheets');
+    }
+
+    public function test_expenses_and_expense_summary_tabs_include_per_category_subtotals(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $util = ExpenseCategory::factory()->create(['code' => 'UTILITIES', 'name' => 'Listrik & Air']);
+        $ops = ExpenseCategory::factory()->create(['code' => 'OPS', 'name' => 'Operasional']);
+
+        Expense::withoutEvents(function () use ($owner, $util, $ops): void {
+            Expense::factory()->create([
+                'expense_category_id' => $util->id,
+                'category' => 'utilities',
+                'amount' => 120000,
+                'user_id' => $owner->id,
+            ]);
+            Expense::factory()->create([
+                'expense_category_id' => $util->id,
+                'category' => 'utilities',
+                'amount' => 80000,
+                'user_id' => $owner->id,
+            ]);
+            Expense::factory()->create([
+                'expense_category_id' => $ops->id,
+                'category' => 'ops',
+                'amount' => 50000,
+                'user_id' => $owner->id,
+            ]);
+        });
+
+        $captured = [];
+        $fakeClient = \Mockery::mock(SheetsClientInterface::class);
+        $fakeClient->shouldReceive('isEnabled')->andReturn(true);
+        $fakeClient->shouldReceive('replaceTab')->andReturnUsing(function (string $tabName, array $rows) use (&$captured): void {
+            $captured[$tabName] = $rows;
+        });
+
+        $this->app->instance(SheetsClientInterface::class, $fakeClient);
+        $service = app(SheetsSyncService::class);
+        $service->syncExpenses();
+        $service->syncExpenseSummary();
+
+        // Expenses tab includes per-category summary columns J:M
+        $expensesRows = $captured['Expenses'] ?? [];
+        $this->assertSame('Subtotal (IDR)', $expensesRows[0][12] ?? null);
+        $this->assertSame(['UTILITIES', 'Listrik & Air', 2, 200000], array_slice($expensesRows[1], 9, 4));
+        $this->assertSame(['OPS', 'Operasional', 1, 50000], array_slice($expensesRows[2], 9, 4));
+        $this->assertSame(['', 'TOTAL', 3, 250000], array_slice($expensesRows[3], 9, 4));
+
+        // Dedicated Expense Summary tab
+        $summaryRows = $captured['Expense Summary'] ?? [];
+        $this->assertSame(['Category Code', 'Category Name', 'Item Count', 'Subtotal (IDR)'], $summaryRows[0] ?? null);
+        $this->assertSame(['UTILITIES', 'Listrik & Air', 2, 200000], $summaryRows[1] ?? null);
+        $this->assertSame(['OPS', 'Operasional', 1, 50000], $summaryRows[2] ?? null);
+        $this->assertSame(['', 'TOTAL', 3, 250000], $summaryRows[3] ?? null);
     }
 }

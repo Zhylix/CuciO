@@ -92,4 +92,48 @@ class ExpenseModuleTest extends TestCase
             'name' => 'Inventory Purchase',
         ]);
     }
+
+    public function test_expenses_index_displays_subtotal_per_category(): void
+    {
+        $manager = User::factory()->create(['is_active' => true]);
+        $manager->assignRole('manager');
+
+        $util = ExpenseCategory::factory()->create(['code' => 'UTILITIES', 'name' => 'Listrik & Air']);
+        $ops = ExpenseCategory::factory()->create(['code' => 'OPS', 'name' => 'Operasional']);
+
+        Expense::factory()->create([
+            'expense_category_id' => $util->id,
+            'category' => 'utilities',
+            'amount' => 150000,
+            'user_id' => $manager->id,
+        ]);
+        Expense::factory()->create([
+            'expense_category_id' => $util->id,
+            'category' => 'utilities',
+            'amount' => 50000,
+            'user_id' => $manager->id,
+        ]);
+        Expense::factory()->create([
+            'expense_category_id' => $ops->id,
+            'category' => 'ops',
+            'amount' => 75000,
+            'user_id' => $manager->id,
+        ]);
+
+        $response = $this->actingAs($manager)->get(route('expenses.index'));
+
+        $response->assertOk()
+            ->assertViewHas('filteredTotal', 275000)
+            ->assertViewHas('categorySubtotals', function ($subtotals) use ($util, $ops): bool {
+                $byId = $subtotals->keyBy('expense_category_id');
+
+                return ($byId->get($util->id)['subtotal'] ?? null) === 200000
+                    && ($byId->get($util->id)['count'] ?? null) === 2
+                    && ($byId->get($ops->id)['subtotal'] ?? null) === 75000
+                    && ($byId->get($ops->id)['count'] ?? null) === 1;
+            })
+            ->assertSee('Listrik &amp; Air', false)
+            ->assertSee('Rp 200.000')
+            ->assertSee('Rp 75.000');
+    }
 }
