@@ -6,6 +6,7 @@ use App\Http\Requests\ExpenseCategory\StoreExpenseCategoryRequest;
 use App\Http\Requests\ExpenseCategory\UpdateExpenseCategoryRequest;
 use App\Models\ExpenseCategory;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
@@ -28,7 +29,10 @@ class ExpenseCategoryController extends Controller
         $data['code'] = strtoupper($data['code']);
         $data['is_active'] = $request->boolean('is_active', true);
 
-        ExpenseCategory::create($data);
+        DB::transaction(function () use ($data): void {
+            ExpenseCategory::releaseTrashedCode($data['code']);
+            ExpenseCategory::create($data);
+        });
 
         return back()->with('success', __('app.saved_successfully'));
     }
@@ -41,7 +45,10 @@ class ExpenseCategoryController extends Controller
         $data['code'] = strtoupper($data['code']);
         $data['is_active'] = $request->boolean('is_active', true);
 
-        $expenseCategory->update($data);
+        DB::transaction(function () use ($expenseCategory, $data): void {
+            ExpenseCategory::releaseTrashedCode($data['code']);
+            $expenseCategory->update($data);
+        });
 
         return back()->with('success', __('app.updated_successfully'));
     }

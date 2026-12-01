@@ -11,6 +11,9 @@ class GoogleSheetsClient implements SheetsClientInterface
     private const BASE_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
     private const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 
+    /** @var array<string, int>|null */
+    private ?array $sheetIdsCache = null;
+
     public function isEnabled(): bool
     {
         return (bool) config('services.google_sheets.enabled', config('sheets.enabled', false));
@@ -102,6 +105,8 @@ class GoogleSheetsClient implements SheetsClientInterface
         if ($updateResponse->failed()) {
             throw new RuntimeException("Failed to write tab [{$tabName}]: " . $updateResponse->body());
         }
+
+        $this->formatTab($tabName, $rows[0] ?? [], count($rows));
     }
 
     public function appendRow(string $tabName, array $row): ?int
@@ -187,5 +192,216 @@ class GoogleSheetsClient implements SheetsClientInterface
         }
 
         return $tokenData['access_token'];
+    }
+
+    /**
+     * Apply header styling, freeze row 1, currency formatting, and column auto-resize.
+     *
+     * @param  array<int, scalar|null>  $headers
+     */
+    private function formatTab(string $tabName, array $headers, int $rowCount): void
+    {
+        $colCount = count($headers);
+        if ($colCount === 0) {
+            return;
+        }
+
+        $sheetId = $this->resolveSheetId($tabName);
+        if ($sheetId === null) {
+            return;
+        }
+
+        $requests = [
+            [
+                'updateSheetProperties' => [
+                    'properties' => [
+                        'sheetId' => $sheetId,
+                        'gridProperties' => ['frozenRowCount' => 1],
+                    ],
+                    'fields' => 'gridProperties.frozenRowCount',
+                ],
+            ],
+            [
+                'updateDimensionProperties' => [
+                    'range' => [
+                        'sheetId' => $sheetId,
+                        'dimension' => 'ROWS',
+                        'startIndex' => 0,
+                        'endIndex' => 1,
+                    ],
+                    'properties' => ['pixelSize' => 34],
+                    'fields' => 'pixelSize',
+                ],
+            ],
+            [
+                'repeatCell' => [
+                    'range' => [
+                        'sheetId' => $sheetId,
+                        'startRowIndex' => 0,
+                        'endRowIndex' => 1,
+                        'startColumnIndex' => 0,
+                        'endColumnIndex' => $colCount,
+                    ],
+                    'cell' => [
+                        'userEnteredFormat' => [
+                            'backgroundColor' => ['red' => 0.118, 'green' => 0.161, 'blue' => 0.231],
+                            'textFormat' => [
+                                'foregroundColor' => ['red' => 1.0, 'green' => 1.0, 'blue' => 1.0],
+                                'bold' => true,
+                                'fontSize' => 10,
+                            ],
+                            'verticalAlignment' => 'MIDDLE',
+                            'wrapStrategy' => 'WRAP',
+                            'padding' => ['top' => 8, 'bottom' => 8, 'left' => 10, 'right' => 10],
+                        ],
+                    ],
+                    'fields' => 'userEnteredFormat(backgroundColor,textFormat,verticalAlignment,wrapStrategy,padding)',
+                ],
+            ],
+        ];
+
+        if ($rowCount > 1) {
+            $requests[] = [
+                'repeatCell' => [
+                    'range' => [
+                        'sheetId' => $sheetId,
+                        'startRowIndex' => 1,
+                        'endRowIndex' => $rowCount,
+                        'startColumnIndex' => 0,
+                        'endColumnIndex' => $colCount,
+                    ],
+                    'cell' => [
+                        'userEnteredFormat' => [
+                            'backgroundColor' => ['red' => 1.0, 'green' => 1.0, 'blue' => 1.0],
+                            'verticalAlignment' => 'MIDDLE',
+                            'wrapStrategy' => 'WRAP',
+                            'padding' => ['top' => 6, 'bottom' => 6, 'left' => 10, 'right' => 10],
+                            'textFormat' => [
+                                'foregroundColor' => ['red' => 0.059, 'green' => 0.090, 'blue' => 0.165],
+                                'fontSize' => 10,
+                            ],
+                        ],
+                    ],
+                    'fields' => 'userEnteredFormat(backgroundColor,verticalAlignment,wrapStrategy,padding,textFormat)',
+                ],
+            ];
+
+            foreach ($headers as $colIdx => $header) {
+                $headerStr = (string) $header;
+                if (str_contains($headerStr, '(IDR)')) {
+                    $requests[] = [
+                        'repeatCell' => [
+                            'range' => [
+                                'sheetId' => $sheetId,
+                                'startRowIndex' => 1,
+                                'endRowIndex' => $rowCount,
+                                'startColumnIndex' => $colIdx,
+                                'endColumnIndex' => $colIdx + 1,
+                            ],
+                            'cell' => [
+                                'userEnteredFormat' => [
+                                    'numberFormat' => [
+                                        'type' => 'CURRENCY',
+                                        'pattern' => '"Rp "#,##0',
+                                    ],
+                                    'horizontalAlignment' => 'RIGHT',
+                                ],
+                            ],
+                            'fields' => 'userEnteredFormat(numberFormat,horizontalAlignment)',
+                        ],
+                    ];
+                } elseif (in_array($headerStr, ['ID', 'Quantity', 'Current Stock', 'Minimum Stock', 'Paid Transactions'], true)) {
+                    $requests[] = [
+                        'repeatCell' => [
+                            'range' => [
+                                'sheetId' => $sheetId,
+                                'startRowIndex' => 1,
+                                'endRowIndex' => $rowCount,
+                                'startColumnIndex' => $colIdx,
+                                'endColumnIndex' => $colIdx + 1,
+                            ],
+                            'cell' => [
+                                'userEnteredFormat' => [
+                                    'horizontalAlignment' => 'RIGHT',
+                                ],
+                            ],
+                            'fields' => 'userEnteredFormat(horizontalAlignment)',
+                        ],
+                    ];
+                }
+            }
+        }
+
+        $borderStyle = [
+            'style' => 'SOLID',
+            'color' => ['red' => 0.796, 'green' => 0.835, 'blue' => 0.882],
+        ];
+
+        $requests[] = [
+            'updateBorders' => [
+                'range' => [
+                    'sheetId' => $sheetId,
+                    'startRowIndex' => 0,
+                    'endRowIndex' => max($rowCount, 1),
+                    'startColumnIndex' => 0,
+                    'endColumnIndex' => $colCount,
+                ],
+                'top' => $borderStyle,
+                'bottom' => $borderStyle,
+                'left' => $borderStyle,
+                'right' => $borderStyle,
+                'innerHorizontal' => $borderStyle,
+                'innerVertical' => $borderStyle,
+            ],
+        ];
+
+        $requests[] = [
+            'autoResizeDimensions' => [
+                'dimensions' => [
+                    'sheetId' => $sheetId,
+                    'dimension' => 'COLUMNS',
+                    'startIndex' => 0,
+                    'endIndex' => $colCount,
+                ],
+            ],
+        ];
+
+        $response = Http::withToken($this->accessToken())
+            ->timeout(20)
+            ->post(self::BASE_URL . "/{$this->spreadsheetId()}:batchUpdate", [
+                'requests' => $requests,
+            ]);
+
+        if ($response->failed()) {
+            throw new RuntimeException("Failed to format tab [{$tabName}]: " . $response->body());
+        }
+    }
+
+    private function resolveSheetId(string $tabName): ?int
+    {
+        if ($this->sheetIdsCache === null || ! array_key_exists($tabName, $this->sheetIdsCache)) {
+            $response = Http::withToken($this->accessToken())
+                ->timeout(20)
+                ->get(self::BASE_URL . "/{$this->spreadsheetId()}", [
+                    'fields' => 'sheets.properties(sheetId,title)',
+                ]);
+
+            if ($response->failed()) {
+                return null;
+            }
+
+            $map = [];
+            foreach ($response->json('sheets', []) as $sheet) {
+                $title = $sheet['properties']['title'] ?? null;
+                $id = $sheet['properties']['sheetId'] ?? null;
+                if (is_string($title) && is_int($id)) {
+                    $map[$title] = $id;
+                }
+            }
+
+            $this->sheetIdsCache = $map;
+        }
+
+        return $this->sheetIdsCache[$tabName] ?? null;
     }
 }

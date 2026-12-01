@@ -1,9 +1,19 @@
 <?php
 
 return [
-    'sku' => 'SKU',
+    'sku' => 'Kode Barang (SKU)',
+    'sku_placeholder' => 'Contoh: SHP-5L, LAP-MF',
+    'sku_hint' => 'Kode singkat unik untuk membedakan tiap barang.',
     'item_name' => 'Nama Barang',
     'unit' => 'Satuan',
+    'select_unit' => 'Pilih Satuan',
+    'custom_unit' => 'Lainnya (ketik sendiri)...',
+    'custom_unit_placeholder' => 'Contoh: kaleng, sachet, pasang',
+    'unit_groups' => [
+        'liquid' => 'Cairan',
+        'weight' => 'Berat / Padat',
+        'unit' => 'Satuan / Barang',
+    ],
     'current_stock' => 'Stok Saat Ini',
     'min_stock' => 'Stok Minimum',
     'unit_cost' => 'Harga Satuan',

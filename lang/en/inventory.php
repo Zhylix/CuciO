@@ -1,9 +1,19 @@
 <?php
 
 return [
-    'sku' => 'SKU',
+    'sku' => 'Item Code (SKU)',
+    'sku_placeholder' => 'e.g. SHP-5L, LAP-MF',
+    'sku_hint' => 'Short unique code to identify each item.',
     'item_name' => 'Item Name',
     'unit' => 'Unit',
+    'select_unit' => 'Select Unit',
+    'custom_unit' => 'Other (type custom)...',
+    'custom_unit_placeholder' => 'e.g. can, sachet, pair',
+    'unit_groups' => [
+        'liquid' => 'Liquid',
+        'weight' => 'Weight / Solid',
+        'unit' => 'Piece / Item',
+    ],
     'current_stock' => 'Current Stock',
     'min_stock' => 'Minimum Stock',
     'unit_cost' => 'Unit Cost',

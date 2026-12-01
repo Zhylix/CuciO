@@ -4,6 +4,7 @@ namespace App\Observers\Concerns;
 
 use App\Models\SheetSyncLog;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -12,6 +13,18 @@ trait DispatchesSheetSync
     protected function safeDispatch(string $jobClass, string $tabName): void
     {
         try {
+            if (config('sheets.immediate', true)) {
+                DB::afterCommit(function () use ($jobClass, $tabName): void {
+                    try {
+                        $jobClass::dispatchSync();
+                    } catch (Throwable $e) {
+                        $this->logDispatchFailure($jobClass, $tabName, $e);
+                    }
+                });
+
+                return;
+            }
+
             $delay = now()->addSeconds((int) config('sheets.debounce_seconds', 8));
             $queue = (string) config('sheets.queue', 'sheets');
 
@@ -26,6 +39,21 @@ trait DispatchesSheetSync
     protected function safeDispatchModel(string $jobClass, Model $model, string $action, string $tabName): void
     {
         try {
+            if (config('sheets.immediate', true)) {
+                $modelClass = $model::class;
+                $modelId = (int) $model->getKey();
+
+                DB::afterCommit(function () use ($jobClass, $modelClass, $modelId, $action, $tabName): void {
+                    try {
+                        $jobClass::dispatchSync($modelClass, $modelId, $action);
+                    } catch (Throwable $e) {
+                        $this->logDispatchFailure($jobClass, $tabName, $e);
+                    }
+                });
+
+                return;
+            }
+
             $delay = now()->addSeconds((int) config('sheets.debounce_seconds', 8));
             $queue = (string) config('sheets.queue', 'sheets');
 

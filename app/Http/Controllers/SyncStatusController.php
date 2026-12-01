@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 use App\Jobs\Sheets\RebuildSheetsJob;
 use App\Jobs\Sheets\SyncSheetsSummaryJob;
 use App\Models\SheetSyncLog;
+use App\Services\Sheets\SheetsSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Throwable;
 
 class SyncStatusController extends Controller
 {
@@ -36,7 +38,7 @@ class SyncStatusController extends Controller
         ));
     }
 
-    public function syncNow(Request $request): RedirectResponse
+    public function syncNow(Request $request, SheetsSyncService $syncService): RedirectResponse
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
@@ -59,12 +61,18 @@ class SyncStatusController extends Controller
                 ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
-        SyncSheetsSummaryJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
+        try {
+            $syncService->rebuildAll(SyncSheetsSummaryJob::class);
 
-        return back()->with('success', __('app.sync_dispatched'));
+            return back()->with('success', __('app.rebuild_completed'));
+        } catch (Throwable $e) {
+            return back()
+                ->with('error', __('app.sync_failed_toast', ['tab' => 'Summary', 'error' => $e->getMessage()]))
+                ->withErrors(['sheets' => $e->getMessage()]);
+        }
     }
 
-    public function rebuild(Request $request): RedirectResponse
+    public function rebuild(Request $request, SheetsSyncService $syncService): RedirectResponse
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
@@ -87,9 +95,15 @@ class SyncStatusController extends Controller
                 ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
-        RebuildSheetsJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
+        try {
+            $syncService->rebuildAll(RebuildSheetsJob::class);
 
-        return back()->with('success', __('app.rebuild_dispatched'));
+            return back()->with('success', __('app.rebuild_completed'));
+        } catch (Throwable $e) {
+            return back()
+                ->with('error', __('app.sync_failed_toast', ['tab' => 'All', 'error' => $e->getMessage()]))
+                ->withErrors(['sheets' => $e->getMessage()]);
+        }
     }
 
     public function retryFailed(Request $request, string $uuid): RedirectResponse

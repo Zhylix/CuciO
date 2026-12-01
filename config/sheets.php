@@ -3,6 +3,8 @@
 return [
     'enabled' => (bool) env('SHEETS_SYNC_ENABLED', false),
 
+    'immediate' => (bool) env('SHEETS_SYNC_IMMEDIATE', true),
+
     'spreadsheet_id' => env('GOOGLE_SHEETS_SPREADSHEET_ID', ''),
 
     'service_account_json_path' => env(

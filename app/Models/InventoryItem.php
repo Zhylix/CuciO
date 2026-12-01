@@ -14,6 +14,30 @@ class InventoryItem extends Model
 {
     use Auditable, HasFactory, HasImage, SoftDeletes;
 
+    /** @var array<string, array<string, string>> */
+    public const UNIT_GROUPS = [
+        'liquid' => [
+            'ml' => 'Mililiter (ml)',
+            'L' => 'Liter (L)',
+            'galon' => 'Galon',
+            'botol' => 'Botol',
+            'jerigen' => 'Jerigen',
+        ],
+        'weight' => [
+            'gram' => 'Gram (g)',
+            'kg' => 'Kilogram (kg)',
+        ],
+        'unit' => [
+            'pcs' => 'Pcs / Buah',
+            'unit' => 'Unit',
+            'lembar' => 'Lembar',
+            'pack' => 'Pack / Bungkus',
+            'box' => 'Box / Dus',
+            'roll' => 'Roll / Gulung',
+            'set' => 'Set',
+        ],
+    ];
+
     protected $fillable = [
         'sku',
         'name',

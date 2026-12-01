@@ -60,6 +60,7 @@ class SheetsSyncFase5Test extends TestCase
 
     public function test_model_create_and_delete_dispatch_sync_job_and_track_sheet_row_id(): void
     {
+        config()->set('sheets.immediate', false);
         Queue::fake();
 
         $owner = User::factory()->create(['is_active' => true]);
@@ -92,6 +93,7 @@ class SheetsSyncFase5Test extends TestCase
 
     public function test_expense_observer_dispatches_sync_job(): void
     {
+        config()->set('sheets.immediate', false);
         Queue::fake();
 
         $owner = User::factory()->create(['is_active' => true]);
@@ -110,6 +112,32 @@ class SheetsSyncFase5Test extends TestCase
         ]);
 
         Queue::assertPushedOn('sheets', SyncModelToSheetJob::class);
+    }
+
+    public function test_immediate_mode_syncs_expense_synchronously_without_queue(): void
+    {
+        config()->set('sheets.immediate', true);
+
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $category = ExpenseCategory::factory()->create();
+
+        Expense::create([
+            'expense_date' => now()->toDateString(),
+            'expense_category_id' => $category->id,
+            'category' => 'utilities',
+            'description' => 'Electricity bill',
+            'amount' => 150000,
+            'payment_method' => 'cash',
+            'user_id' => $owner->id,
+        ]);
+
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseHas('sheet_sync_logs', [
+            'tab_name' => 'Expenses',
+            'action' => 'upsert',
+        ]);
     }
 
     public function test_sync_status_latest_endpoint_returns_latest_log_and_pending_count(): void

@@ -7,6 +7,7 @@
      x-data="{
          lastLogId: {{ (int) ($latestLog?->id ?? 0) }},
          pendingJobs: {{ (int) $pendingJobsCount }},
+         submitting: null,
          polling: null,
          successTemplate: @js(__('app.sync_success_toast')),
          failedTemplate: @js(__('app.sync_failed_toast')),
@@ -87,15 +88,35 @@
             </div>
 
             <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
-                <form action="{{ route('sync-status.sync-now') }}" method="POST" class="w-full sm:w-auto">
+                <form action="{{ route('sync-status.sync-now') }}" method="POST" class="w-full sm:w-auto" @submit="submitting = 'sync'">
                     @csrf
-                    <x-button type="submit" size="sm" class="w-full sm:w-auto">{{ __('app.sync_now') }}</x-button>
+                    <x-button type="submit" size="sm" class="w-full sm:w-auto gap-2" x-bind:disabled="submitting !== null">
+                        <svg x-show="submitting === 'sync'" x-cloak class="w-4 h-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span x-text="submitting === 'sync' ? @js(__('app.syncing_in_progress')) : @js(__('app.sync_now'))">{{ __('app.sync_now') }}</span>
+                    </x-button>
                 </form>
-                <form action="{{ route('sync-status.rebuild') }}" method="POST" class="w-full sm:w-auto">
+                <form action="{{ route('sync-status.rebuild') }}" method="POST" class="w-full sm:w-auto" @submit="submitting = 'rebuild'">
                     @csrf
-                    <x-button type="submit" variant="dark" size="sm" class="w-full sm:w-auto">{{ __('app.rebuild_sheets') }}</x-button>
+                    <x-button type="submit" variant="dark" size="sm" class="w-full sm:w-auto gap-2" x-bind:disabled="submitting !== null">
+                        <svg x-show="submitting === 'rebuild'" x-cloak class="w-4 h-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span x-text="submitting === 'rebuild' ? @js(__('app.rebuilding_in_progress')) : @js(__('app.rebuild_sheets'))">{{ __('app.rebuild_sheets') }}</span>
+                    </x-button>
                 </form>
             </div>
+        </div>
+
+        <div x-show="submitting !== null" x-cloak class="mt-4 flex items-center gap-2.5 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-medium text-sky-800">
+            <svg class="w-4 h-4 animate-spin shrink-0 text-sky-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span>{{ __('app.sync_loading_notice') }}</span>
         </div>
     </x-card>
 

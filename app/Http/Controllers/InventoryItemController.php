@@ -31,7 +31,7 @@ class InventoryItemController extends Controller
         $suppliers = Supplier::orderBy('name')->get();
 
         return view('inventory.form', [
-            'item' => new InventoryItem(['unit' => 'ml', 'is_active' => true]),
+            'item' => new InventoryItem(['is_active' => true]),
             'suppliers' => $suppliers,
         ]);
     }
