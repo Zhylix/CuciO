@@ -314,7 +314,8 @@ class TransactionCalculationTest extends TestCase
         $this->actingAs($cashier)
             ->get(route('pos.index'))
             ->assertOk()
-            ->assertDontSee('name="plate_number"', false);
+            ->assertDontSee('name="plate_number"', false)
+            ->assertDontSee(__('pos.select_services'));
 
         $this->actingAs($cashier)->post(route('transactions.store'), [
             'vehicle_type_id' => $vt->id,

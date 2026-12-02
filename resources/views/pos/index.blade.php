@@ -9,8 +9,6 @@
     saveAsCustomer: @js((bool) old('save_as_customer', false)),
     customersMap: @js($customersJson),
     vehiclePriceMap: @js($vehiclePriceMap ?? []),
-    priceMap: @js($priceMap),
-    selected: {},
     discount: 0,
     discountDisplay: '',
     onCustomerChange() {
@@ -33,23 +31,8 @@
         if (!this.vehicleTypeId || !this.vehiclePriceMap) return 0;
         return Number(this.vehiclePriceMap[this.vehicleTypeId] || 0);
     },
-    priceFor(serviceId) {
-        const entry = this.priceMap[serviceId];
-        if (!entry) return 0;
-        if (this.vehicleTypeId && entry.by_vehicle && entry.by_vehicle[this.vehicleTypeId] !== undefined) {
-            return entry.by_vehicle[this.vehicleTypeId];
-        }
-        return entry.default || 0;
-    },
-    toggleService(id, name) {
-        if (this.selected[id]) {
-            delete this.selected[id];
-        } else {
-            this.selected[id] = { id, name, qty: 1, washer_id: '' };
-        }
-    },
     subtotal() {
-        return this.vehiclePrice() + Object.values(this.selected).reduce((sum, item) => sum + (this.priceFor(item.id) * item.qty), 0);
+        return this.vehiclePrice();
     },
     total() {
         return Math.max(0, this.subtotal() - (parseInt(this.discount) || 0));
@@ -65,13 +48,31 @@
         <form action="{{ route('transactions.store') }}" method="POST" class="space-y-5">
             @csrf
             <input type="hidden" name="_idempotency_key" value="{{ $idempotencyKey ?? \Illuminate\Support\Str::uuid()->toString() }}">
+
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')" x-model="vehicleTypeId" class="py-2.5">
+                <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')" x-model="vehicleTypeId" required class="py-2.5">
                     <option value="">-- {{ __('app.all') }} --</option>
                     @foreach($vehicleTypes as $vt)
                         <option value="{{ $vt->id }}">
                             {{ $vt->name }}@if((int) $vt->price > 0) — {{ \App\Support\Currency::idr($vt->price) }}@endif
                         </option>
+                    @endforeach
+                </x-select>
+
+                <x-input
+                    name="transaction_at"
+                    type="date"
+                    :label="__('pos.transaction_at')"
+                    :value="old('transaction_at', now(config('app.display_timezone', 'Asia/Jakarta'))->toDateString())"
+                    :hint="__('pos.transaction_at_hint')"
+                    required
+                    class="py-2.5 tabular-nums"
+                />
+
+                <x-select name="washer_id" :label="__('pos.washer')" class="py-2.5">
+                    <option value="">-</option>
+                    @foreach($washers as $washer)
+                        <option value="{{ $washer->id }}">{{ $washer->name }}</option>
                     @endforeach
                 </x-select>
 
@@ -101,77 +102,9 @@
                         </div>
                     </div>
                 </div>
-
-                <x-select name="washer_id" :label="__('pos.washer')" class="py-2.5">
-                    <option value="">-</option>
-                    @foreach($washers as $washer)
-                        <option value="{{ $washer->id }}">{{ $washer->name }}</option>
-                    @endforeach
-                </x-select>
-
-                <x-input
-                    name="transaction_at"
-                    type="date"
-                    :label="__('pos.transaction_at')"
-                    :value="old('transaction_at', now(config('app.display_timezone', 'Asia/Jakarta'))->toDateString())"
-                    :hint="__('pos.transaction_at_hint')"
-                    wrapperClass="sm:col-span-2"
-                    required
-                    class="py-2.5 tabular-nums"
-                />
             </div>
 
-            <!-- Services Selection -->
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-2">{{ __('pos.select_services') }} <span class="text-rose-500">*</span></label>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    @foreach($services as $service)
-                        <div @click="toggleService({{ $service->id }}, @js($service->name))"
-                             :class="selected[{{ $service->id }}] ? 'border-brand-500 bg-brand-50/70 ring-2 ring-brand-500/30' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
-                             class="cursor-pointer rounded-xl border p-3.5 min-h-[64px] transition flex items-center justify-between gap-3 select-none">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <x-image-thumb :src="$service->image_url" :alt="$service->name" size="h-12 w-12" />
-                                <div class="min-w-0">
-                                    <div class="text-sm font-semibold text-slate-900 truncate">{{ $service->name }}</div>
-                                    <div class="text-xs text-slate-500">
-                                        {{ $service->is_addon ? __('pos.addons') : __('pos.main_services') }}
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="text-sm font-bold text-brand-700 tabular-nums shrink-0">
-                                <span x-show="priceFor({{ $service->id }}) > 0" x-text="formatIdr(priceFor({{ $service->id }}))"></span>
-                                <span x-show="priceFor({{ $service->id }}) === 0" class="text-xs font-medium text-slate-500">{{ __('pos.included_in_vehicle_type') }}</span>
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            </div>
-
-            <!-- Selected items with qty & per-item washer -->
-            <div class="space-y-2" x-show="Object.keys(selected).length > 0" x-cloak>
-                <template x-for="(item, index) in Object.values(selected)" :key="item.id">
-                    <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/70 rounded-lg px-3 py-2 text-sm">
-                        <div class="font-medium text-slate-800 w-full sm:w-auto sm:flex-1 sm:min-w-[140px]">
-                            <span x-text="item.name"></span>
-                            <span class="text-xs text-slate-500 ml-1 tabular-nums" x-text="formatIdr(priceFor(item.id))"></span>
-                        </div>
-                        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
-                            <input type="hidden" :name="`items[${index}][service_id]`" :value="item.id">
-                            <select :name="`items[${index}][washer_id]`" x-model="item.washer_id"
-                                    class="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 sm:py-1.5 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
-                                <option value="">{{ __('pos.washer') }}</option>
-                                @foreach($washers as $washer)
-                                    <option value="{{ $washer->id }}">{{ $washer->name }}</option>
-                                @endforeach
-                            </select>
-                            <input type="number" inputmode="numeric" min="1" max="50" x-model.number="item.qty" :name="`items[${index}][quantity]`"
-                                   class="w-20 sm:w-16 min-h-[44px] sm:min-h-0 rounded-lg border border-slate-300 bg-white px-2 py-2 sm:py-1.5 text-base sm:text-sm text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
-                        </div>
-                    </div>
-                </template>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-200">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-200">
                 <div>
                     <input type="hidden" name="discount_amount" :value="discount">
                     <x-input
@@ -218,7 +151,7 @@
                     <div class="text-xs text-slate-400">{{ __('pos.subtotal') }}: <span x-text="formatIdr(subtotal())"></span></div>
                     <div class="text-xl font-bold tracking-tight mt-0.5">{{ __('pos.total') }}: <span x-text="formatIdr(total())"></span></div>
                 </div>
-                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="Object.keys(selected).length === 0 && vehiclePrice() <= 0" class="w-full sm:w-auto min-h-[48px]">
+                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="vehiclePrice() <= 0" class="w-full sm:w-auto min-h-[48px]">
                     {{ __('app.submit') }}
                 </x-button>
             </div>

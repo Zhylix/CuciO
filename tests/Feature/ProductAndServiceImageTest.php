@@ -46,14 +46,9 @@ class ProductAndServiceImageTest extends TestCase
         $this->assertNotNull($service->image_path);
         Storage::disk('public')->assertExists($service->image_path);
 
-        // Verify image renders on services index & POS
+        // Verify image renders on services index
         $this->actingAs($this->owner)
             ->get(route('services.index'))
-            ->assertOk()
-            ->assertSee($service->image_url);
-
-        $this->actingAs($this->owner)
-            ->get(route('pos.index'))
             ->assertOk()
             ->assertSee($service->image_url);
 
