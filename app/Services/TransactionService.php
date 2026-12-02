@@ -131,9 +131,17 @@ class TransactionService
 
                     $displayTimezone = (string) config('app.display_timezone', 'Asia/Jakarta');
                     $appTimezone = (string) config('app.timezone', 'Asia/Jakarta');
-                    $transactionAt = ! empty($data['transaction_at'])
-                        ? Carbon::parse((string) $data['transaction_at'], $displayTimezone)->timezone($appTimezone)
-                        : now();
+                    if (! empty($data['transaction_at'])) {
+                        $rawDate = trim((string) $data['transaction_at']);
+                        $parsed = Carbon::parse($rawDate, $displayTimezone);
+                        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate) === 1) {
+                            $nowInDisplay = now($displayTimezone);
+                            $parsed->setTime($nowInDisplay->hour, $nowInDisplay->minute, $nowInDisplay->second);
+                        }
+                        $transactionAt = $parsed->timezone($appTimezone);
+                    } else {
+                        $transactionAt = now();
+                    }
                     $normalizedPlate = IndonesianPlateNumber::normalize((string) $data['plate_number']) ?? strtoupper(trim($data['plate_number']));
 
                     $customerId = $data['customer_id'] ?? null;

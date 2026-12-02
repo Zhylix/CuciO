@@ -127,10 +127,9 @@
 
                 <x-input
                     name="transaction_at"
-                    type="datetime-local"
-                    step="1"
+                    type="date"
                     :label="__('pos.transaction_at')"
-                    :value="old('transaction_at', now(config('app.display_timezone', 'Asia/Jakarta'))->format('Y-m-d\TH:i:s'))"
+                    :value="old('transaction_at', now(config('app.display_timezone', 'Asia/Jakarta'))->toDateString())"
                     :hint="__('pos.transaction_at_hint')"
                     wrapperClass="sm:col-span-2"
                     required
@@ -315,7 +314,7 @@
                         {{ $tx->invoice_number }} <span class="font-sans">· {{ $tx->washer?->name ?? '-' }}</span>
                     </div>
                     <div class="text-xs text-slate-500 tabular-nums">
-                        @wib($tx->transaction_at, 'Y-m-d H:i:s') WIB
+                        {{ \App\Support\DateTimeHelper::formatCalendarDate($tx->transaction_at) }}
                     </div>
                     <div class="text-xs text-slate-700">
                         {{ $tx->items->pluck('service_name')->implode(', ') }}

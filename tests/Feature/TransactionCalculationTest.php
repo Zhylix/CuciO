@@ -170,9 +170,9 @@ class TransactionCalculationTest extends TestCase
         $response->assertSee('Print Receipt');
     }
 
-    public function test_pos_allows_manual_full_transaction_datetime_and_displays_it_in_queue(): void
+    public function test_pos_allows_manual_calendar_date_and_displays_it_in_queue(): void
     {
-        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier = User::factory()->create(['locale' => 'id', 'is_active' => true]);
         $cashier->assignRole('cashier');
 
         $vt = VehicleType::factory()->create();
@@ -182,11 +182,10 @@ class TransactionCalculationTest extends TestCase
             ->get(route('pos.index'))
             ->assertOk()
             ->assertSee('name="transaction_at"', false)
-            ->assertSee('type="datetime-local"', false)
-            ->assertSee('step="1"', false);
+            ->assertSee('type="date"', false);
 
         $this->actingAs($cashier)->post(route('transactions.store'), [
-            'transaction_at' => '2026-11-30T14:25:36',
+            'transaction_at' => '2026-12-02',
             'plate_number' => 'B 4321 MAN',
             'vehicle_type_id' => $vt->id,
             'payment_status' => 'paid',
@@ -198,14 +197,14 @@ class TransactionCalculationTest extends TestCase
 
         $tx = Transaction::where('plate_number', 'B 4321 MAN')->firstOrFail();
 
-        $this->assertSame('2026-11-30 14:25:36', $tx->transaction_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-11-30 14:25:36', $tx->paid_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'));
-        $this->assertStringStartsWith('INV-20261130-', $tx->invoice_number);
+        $this->assertSame('2026-12-02', $tx->transaction_at->timezone('Asia/Jakarta')->toDateString());
+        $this->assertSame('2026-12-02', $tx->paid_at?->timezone('Asia/Jakarta')->toDateString());
+        $this->assertStringStartsWith('INV-20261202-', $tx->invoice_number);
 
         $this->actingAs($cashier)
             ->get(route('pos.index'))
             ->assertOk()
-            ->assertSee('2026-11-30 14:25:36 WIB');
+            ->assertSee('02 Des 2026');
     }
 
     public function test_pos_rejects_invalid_transaction_datetime(): void

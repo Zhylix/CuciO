@@ -3,8 +3,8 @@
 return [
     'title' => 'Point of Sale & Wash Queue',
     'new_transaction' => 'New Transaction',
-    'transaction_at' => 'Transaction Date & Time',
-    'transaction_at_hint' => 'Full format: Date & Hour:Minute:Second (WIB). Can be entered manually.',
+    'transaction_at' => 'Transaction Date',
+    'transaction_at_hint' => 'Select the calendar date for the transaction (can be entered manually).',
     'invoice_number' => 'Invoice #',
     'customer' => 'Customer',
     'walk_in' => 'Walk-in Customer',

@@ -3,8 +3,8 @@
 return [
     'title' => 'Kasir & Antrean Cuci',
     'new_transaction' => 'Transaksi Baru',
-    'transaction_at' => 'Tanggal & Waktu Transaksi',
-    'transaction_at_hint' => 'Format lengkap: Tanggal & Jam:Menit:Detik (WIB). Dapat diisi manual.',
+    'transaction_at' => 'Tanggal Transaksi',
+    'transaction_at_hint' => 'Pilih tanggal kalender transaksi (dapat diisi manual).',
     'invoice_number' => 'No. Invoice',
     'customer' => 'Pelanggan',
     'walk_in' => 'Pelanggan Umum',
