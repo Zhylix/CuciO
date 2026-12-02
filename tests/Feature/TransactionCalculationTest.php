@@ -302,4 +302,35 @@ class TransactionCalculationTest extends TestCase
             'total_amount' => 50000,
         ]);
     }
+
+    public function test_pos_works_without_plate_number_input(): void
+    {
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $vt = VehicleType::factory()->create(['name' => 'Motor Matic', 'code' => 'MTR']);
+        $vt->syncBasePrice(20000);
+
+        $this->actingAs($cashier)
+            ->get(route('pos.index'))
+            ->assertOk()
+            ->assertDontSee('name="plate_number"', false);
+
+        $this->actingAs($cashier)->post(route('transactions.store'), [
+            'vehicle_type_id' => $vt->id,
+            'payment_status' => 'unpaid',
+            'payment_method' => 'cash',
+        ])->assertRedirect(route('pos.index'));
+
+        $this->assertDatabaseHas('transactions', [
+            'plate_number' => '-',
+            'vehicle_type_id' => $vt->id,
+            'total_amount' => 20000,
+        ]);
+
+        $this->actingAs($cashier)
+            ->get(route('pos.index'))
+            ->assertOk()
+            ->assertSee('Motor Matic');
+    }
 }

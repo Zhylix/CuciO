@@ -22,7 +22,7 @@ class StoreTransactionRequest extends FormRequest
     {
         $this->normalizeRupiahFields(['discount_amount']);
 
-        if ($this->has('plate_number') && is_string($this->input('plate_number'))) {
+        if ($this->filled('plate_number') && is_string($this->input('plate_number'))) {
             $this->merge([
                 'plate_number' => IndonesianPlateNumber::normalize($this->input('plate_number')),
             ]);
@@ -37,7 +37,7 @@ class StoreTransactionRequest extends FormRequest
             'customer_name' => ['nullable', 'string', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
             'save_as_customer' => ['nullable', 'boolean'],
-            'plate_number' => ['required', 'string', 'max:15', new IndonesianPlateNumber()],
+            'plate_number' => ['nullable', 'string', 'max:15', new IndonesianPlateNumber()],
             'vehicle_type_id' => ['nullable', Rule::exists('vehicle_types', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'washer_id' => ['nullable', Rule::exists('washers', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'wash_status' => ['nullable', 'string', Rule::in(['waiting', 'washing', 'ready', 'completed'])],

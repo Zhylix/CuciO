@@ -142,19 +142,32 @@ class TransactionService
                     } else {
                         $transactionAt = now();
                     }
-                    $normalizedPlate = IndonesianPlateNumber::normalize((string) $data['plate_number']) ?? strtoupper(trim($data['plate_number']));
-
                     $customerId = $data['customer_id'] ?? null;
+                    $existingCustomer = $customerId ? Customer::find($customerId) : null;
+                    $rawPlate = isset($data['plate_number']) ? trim((string) $data['plate_number']) : '';
+                    $normalizedPlate = $rawPlate !== ''
+                        ? (IndonesianPlateNumber::normalize($rawPlate) ?? strtoupper($rawPlate))
+                        : ($existingCustomer?->plate_number ?: '-');
+
                     if (empty($customerId) && ! empty($data['save_as_customer'])) {
-                        $customer = Customer::firstOrCreate(
-                            ['plate_number' => $normalizedPlate],
-                            [
-                                'name' => ! empty($data['customer_name']) ? trim((string) $data['customer_name']) : $normalizedPlate,
+                        if ($normalizedPlate !== '-') {
+                            $customer = Customer::firstOrCreate(
+                                ['plate_number' => $normalizedPlate],
+                                [
+                                    'name' => ! empty($data['customer_name']) ? trim((string) $data['customer_name']) : $normalizedPlate,
+                                    'phone' => ! empty($data['customer_phone']) ? trim((string) $data['customer_phone']) : null,
+                                    'vehicle_type_id' => $data['vehicle_type_id'] ?? null,
+                                    'visit_count' => 0,
+                                ]
+                            );
+                        } else {
+                            $customer = Customer::create([
+                                'name' => ! empty($data['customer_name']) ? trim((string) $data['customer_name']) : 'Pelanggan',
                                 'phone' => ! empty($data['customer_phone']) ? trim((string) $data['customer_phone']) : null,
                                 'vehicle_type_id' => $data['vehicle_type_id'] ?? null,
                                 'visit_count' => 0,
-                            ]
-                        );
+                            ]);
+                        }
                         $customerId = $customer->id;
                     }
 

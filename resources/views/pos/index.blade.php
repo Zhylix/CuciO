@@ -6,7 +6,6 @@
 <div class="grid grid-cols-1 xl:grid-cols-3 gap-6" x-data="{
     vehicleTypeId: @js(old('vehicle_type_id', '')),
     customerId: @js(old('customer_id', '')),
-    plateNumber: @js(old('plate_number', '')),
     saveAsCustomer: @js((bool) old('save_as_customer', false)),
     customersMap: @js($customersJson),
     vehiclePriceMap: @js($vehiclePriceMap ?? []),
@@ -20,9 +19,6 @@
         }
         const found = this.customersMap.find(c => String(c.id) === String(this.customerId));
         if (!found) return;
-        if (found.plate_number) {
-            this.plateNumber = found.plate_number;
-        }
         if (found.vehicle_type_id) {
             this.vehicleTypeId = String(found.vehicle_type_id);
         }
@@ -70,18 +66,6 @@
             @csrf
             <input type="hidden" name="_idempotency_key" value="{{ $idempotencyKey ?? \Illuminate\Support\Str::uuid()->toString() }}">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <x-input
-                    name="plate_number"
-                    :label="__('pos.plate_number')"
-                    x-model="plateNumber"
-                    required
-                    placeholder="B 1234 XYZ"
-                    pattern="[A-Za-z]{1,2}\s?[0-9]{1,4}\s?[A-Za-z]{0,3}"
-                    maxlength="15"
-                    autocapitalize="characters"
-                    class="uppercase font-mono font-semibold py-2.5"
-                />
-
                 <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')" x-model="vehicleTypeId" class="py-2.5">
                     <option value="">-- {{ __('app.all') }} --</option>
                     @foreach($vehicleTypes as $vt)
@@ -297,7 +281,7 @@
                 <div class="rounded-xl border {{ $isCompletedUnpaid ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-white' }} p-3.5 space-y-2.5 transition">
                     <div class="flex items-center justify-between gap-2">
                         <a href="{{ route('transactions.show', $tx) }}" class="font-bold font-mono text-sm text-brand-700 hover:text-brand-800 hover:underline">
-                            {{ $tx->plate_number }}
+                            {{ $tx->plate_number && $tx->plate_number !== '-' ? $tx->plate_number : ($tx->vehicleType?->name ?? $tx->invoice_number) }}
                         </a>
                         <div class="flex items-center gap-1.5">
                             @if($isCompletedUnpaid)
