@@ -7,8 +7,11 @@ use App\Models\Customer;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\VehicleType;
 use App\Models\Washer;
 use App\Rules\IndonesianPlateNumber;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +28,8 @@ class TransactionService
         'ready' => 2,
         'completed' => 3,
     ];
+
+    protected ?CarbonInterface $invoiceBusinessDate = null;
 
     public function __construct(
         private readonly InventoryService $inventoryService
@@ -66,20 +71,37 @@ class TransactionService
 
             try {
                 return DB::transaction(function () use ($data, $cashier, $washStatus, $isPaid, $allowUnpaidCompletion, $reason, $idempotencyKey): Transaction {
-                    $services = Service::whereIn('id', collect($data['items'])->pluck('service_id'))->get()->keyBy('id');
+                    $vehicleTypeId = ! empty($data['vehicle_type_id']) ? (int) $data['vehicle_type_id'] : null;
+                    $vehicleType = $vehicleTypeId ? VehicleType::with('basePriceService')->find($vehicleTypeId) : null;
+
+                    $rawItems = $data['items'] ?? [];
+                    $services = Service::whereIn('id', collect($rawItems)->pluck('service_id'))->get()->keyBy('id');
 
                     $subtotal = 0;
                     $lineItems = [];
 
-                    foreach ($data['items'] as $row) {
+                    if ($vehicleType && (int) $vehicleType->price > 0) {
+                        $vtPrice = (int) $vehicleType->price;
+                        $subtotal += $vtPrice;
+
+                        $lineItems[] = [
+                            'service_id' => null,
+                            'washer_id' => $data['washer_id'] ?? null,
+                            'service_name' => 'Cuci ' . $vehicleType->name,
+                            'unit_price' => $vtPrice,
+                            'quantity' => 1,
+                            'subtotal' => $vtPrice,
+                        ];
+                    }
+
+                    foreach ($rawItems as $row) {
                         $service = $services->get($row['service_id']);
                         if (! $service) {
                             continue;
                         }
 
                         $qty = max(1, (int) ($row['quantity'] ?? 1));
-                        $vehicleTypeId = isset($data['vehicle_type_id']) ? (int) $data['vehicle_type_id'] : null;
-                        $unitPrice = $this->resolveValidatedServicePrice($service, $vehicleTypeId);
+                        $unitPrice = $this->resolveValidatedServicePrice($service, $vehicleTypeId, $vehicleType);
                         $lineSubtotal = $unitPrice * $qty;
                         $subtotal += $lineSubtotal;
 
@@ -107,7 +129,11 @@ class TransactionService
                         $totalAmount
                     );
 
-                    $now = now();
+                    $displayTimezone = (string) config('app.display_timezone', 'Asia/Jakarta');
+                    $appTimezone = (string) config('app.timezone', 'Asia/Jakarta');
+                    $transactionAt = ! empty($data['transaction_at'])
+                        ? Carbon::parse((string) $data['transaction_at'], $displayTimezone)->timezone($appTimezone)
+                        : now();
                     $normalizedPlate = IndonesianPlateNumber::normalize((string) $data['plate_number']) ?? strtoupper(trim($data['plate_number']));
 
                     $customerId = $data['customer_id'] ?? null;
@@ -124,8 +150,15 @@ class TransactionService
                         $customerId = $customer->id;
                     }
 
+                    $this->invoiceBusinessDate = $transactionAt;
+                    try {
+                        $invoiceNumber = $this->generateInvoiceNumber();
+                    } finally {
+                        $this->invoiceBusinessDate = null;
+                    }
+
                     $transaction = Transaction::create([
-                        'invoice_number' => $this->generateInvoiceNumber(),
+                        'invoice_number' => $invoiceNumber,
                         'idempotency_key' => $idempotencyKey,
                         'customer_id' => $customerId,
                         'customer_name' => $data['customer_name'] ?? null,
@@ -144,9 +177,9 @@ class TransactionService
                         'washer_commission' => $commission,
                         'stock_deducted' => false,
                         'notes' => $data['notes'] ?? null,
-                        'transaction_at' => $now,
-                        'paid_at' => $isPaid ? $now : null,
-                        'completed_at' => $washStatus === 'completed' ? $now : null,
+                        'transaction_at' => $transactionAt,
+                        'paid_at' => $isPaid ? $transactionAt : null,
+                        'completed_at' => $washStatus === 'completed' ? $transactionAt : null,
                     ]);
 
                     foreach ($lineItems as $item) {
@@ -383,7 +416,7 @@ class TransactionService
      */
     protected function generateInvoiceNumber(): string
     {
-        $jakartaNow = now('Asia/Jakarta');
+        $jakartaNow = ($this->invoiceBusinessDate ? Carbon::instance($this->invoiceBusinessDate) : now())->copy()->timezone('Asia/Jakarta');
         $businessDate = $jakartaNow->toDateString();
         $datePrefix = $jakartaNow->format('Ymd');
 
@@ -549,7 +582,7 @@ class TransactionService
         return [$lineItems, min($totalAmount, max(0, $totalCommission))];
     }
 
-    private function resolveValidatedServicePrice(Service $service, ?int $vehicleTypeId): int
+    private function resolveValidatedServicePrice(Service $service, ?int $vehicleTypeId, ?VehicleType $vehicleType = null): int
     {
         if (! $service->is_active) {
             throw ValidationException::withMessages([
@@ -574,6 +607,10 @@ class TransactionService
         }
 
         $price = (int) $service->price;
+        if ($price === 0 && ! $service->is_addon && $vehicleType && (int) $vehicleType->price > 0) {
+            return 0;
+        }
+
         if ($price <= 0) {
             throw ValidationException::withMessages([
                 'items' => "Harga layanan {$service->name} tidak valid.",

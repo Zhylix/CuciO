@@ -23,6 +23,7 @@ class ServiceController extends Controller
         Gate::authorize('viewAny', Service::class);
 
         $services = Service::with(['vehicleType', 'recipes.inventoryItem'])
+            ->where('code', 'not like', 'VT_BASE_%')
             ->orderBy('is_addon')
             ->orderBy('name')
             ->paginate(20);

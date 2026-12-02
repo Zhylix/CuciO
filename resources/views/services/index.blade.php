@@ -46,7 +46,13 @@
                             {{ $service->recipes->map(fn($r) => ($r->inventoryItem?->name ?? '-') . ' (' . $r->quantity_used . ' ' . ($r->inventoryItem?->unit ?? '') . ')')->implode(', ') }}
                         @endif
                     </td>
-                    <td class="text-right font-semibold tabular-nums text-slate-900">{{ \App\Support\Currency::idr($service->price) }}</td>
+                    <td class="text-right font-semibold tabular-nums text-slate-900">
+                        @if(!$service->is_addon && (int) $service->price === 0)
+                            <span class="text-xs font-normal text-slate-500">{{ __('pos.included_in_vehicle_type') }}</span>
+                        @else
+                            {{ \App\Support\Currency::idr($service->price) }}
+                        @endif
+                    </td>
                     <td>
                         <x-badge :variant="$service->is_active ? 'success' : 'neutral'" size="sm" dot>
                             {{ $service->is_active ? __('app.active') : __('app.inactive') }}

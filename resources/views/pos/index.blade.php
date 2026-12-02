@@ -9,6 +9,7 @@
     plateNumber: @js(old('plate_number', '')),
     saveAsCustomer: @js((bool) old('save_as_customer', false)),
     customersMap: @js($customersJson),
+    vehiclePriceMap: @js($vehiclePriceMap ?? []),
     priceMap: @js($priceMap),
     selected: {},
     discount: 0,
@@ -32,6 +33,10 @@
         this.discount = digits ? Number(digits) : 0;
         this.discountDisplay = digits ? this.formatIdr(this.discount) : '';
     },
+    vehiclePrice() {
+        if (!this.vehicleTypeId || !this.vehiclePriceMap) return 0;
+        return Number(this.vehiclePriceMap[this.vehicleTypeId] || 0);
+    },
     priceFor(serviceId) {
         const entry = this.priceMap[serviceId];
         if (!entry) return 0;
@@ -48,7 +53,7 @@
         }
     },
     subtotal() {
-        return Object.values(this.selected).reduce((sum, item) => sum + (this.priceFor(item.id) * item.qty), 0);
+        return this.vehiclePrice() + Object.values(this.selected).reduce((sum, item) => sum + (this.priceFor(item.id) * item.qty), 0);
     },
     total() {
         return Math.max(0, this.subtotal() - (parseInt(this.discount) || 0));
@@ -80,7 +85,9 @@
                 <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')" x-model="vehicleTypeId" class="py-2.5">
                     <option value="">-- {{ __('app.all') }} --</option>
                     @foreach($vehicleTypes as $vt)
-                        <option value="{{ $vt->id }}">{{ $vt->name }}</option>
+                        <option value="{{ $vt->id }}">
+                            {{ $vt->name }}@if((int) $vt->price > 0) — {{ \App\Support\Currency::idr($vt->price) }}@endif
+                        </option>
                     @endforeach
                 </x-select>
 
@@ -117,6 +124,18 @@
                         <option value="{{ $washer->id }}">{{ $washer->name }}</option>
                     @endforeach
                 </x-select>
+
+                <x-input
+                    name="transaction_at"
+                    type="datetime-local"
+                    step="1"
+                    :label="__('pos.transaction_at')"
+                    :value="old('transaction_at', now(config('app.display_timezone', 'Asia/Jakarta'))->format('Y-m-d\TH:i:s'))"
+                    :hint="__('pos.transaction_at_hint')"
+                    wrapperClass="sm:col-span-2"
+                    required
+                    class="py-2.5 tabular-nums"
+                />
             </div>
 
             <!-- Services Selection -->
@@ -136,7 +155,10 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="text-sm font-bold text-brand-700 tabular-nums shrink-0" x-text="formatIdr(priceFor({{ $service->id }}))"></div>
+                            <div class="text-sm font-bold text-brand-700 tabular-nums shrink-0">
+                                <span x-show="priceFor({{ $service->id }}) > 0" x-text="formatIdr(priceFor({{ $service->id }}))"></span>
+                                <span x-show="priceFor({{ $service->id }}) === 0" class="text-xs font-medium text-slate-500">{{ __('pos.included_in_vehicle_type') }}</span>
+                            </div>
                         </div>
                     @endforeach
                 </div>
@@ -209,10 +231,11 @@
 
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 text-white rounded-xl p-4 shadow-xs">
                 <div class="tabular-nums">
+                    <div x-show="vehiclePrice() > 0" x-cloak class="text-xs text-slate-300">{{ __('pos.base_wash_price') }}: <span x-text="formatIdr(vehiclePrice())"></span></div>
                     <div class="text-xs text-slate-400">{{ __('pos.subtotal') }}: <span x-text="formatIdr(subtotal())"></span></div>
                     <div class="text-xl font-bold tracking-tight mt-0.5">{{ __('pos.total') }}: <span x-text="formatIdr(total())"></span></div>
                 </div>
-                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="Object.keys(selected).length === 0" class="w-full sm:w-auto min-h-[48px]">
+                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="Object.keys(selected).length === 0 && vehiclePrice() <= 0" class="w-full sm:w-auto min-h-[48px]">
                     {{ __('app.submit') }}
                 </x-button>
             </div>
@@ -290,6 +313,9 @@
                     </div>
                     <div class="text-xs text-slate-500 font-mono">
                         {{ $tx->invoice_number }} <span class="font-sans">· {{ $tx->washer?->name ?? '-' }}</span>
+                    </div>
+                    <div class="text-xs text-slate-500 tabular-nums">
+                        @wib($tx->transaction_at, 'Y-m-d H:i:s') WIB
                     </div>
                     <div class="text-xs text-slate-700">
                         {{ $tx->items->pluck('service_name')->implode(', ') }}

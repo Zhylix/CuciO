@@ -160,10 +160,11 @@ class Phase1PriceDiscountIntegrityTest extends TestCase
         $vt = VehicleType::factory()->create(['is_active' => true]);
         $vt2 = VehicleType::factory()->create(['is_active' => true]);
 
-        // 1. Price <= 0 is rejected
+        // 1. Add-on price <= 0 is rejected (main services follow vehicle type pricing)
         $this->actingAs($owner)->post(route('services.store'), [
             'name' => 'Layanan Gratis',
             'code' => 'FREE-01',
+            'is_addon' => 1,
             'price' => 0,
             'estimated_minutes' => 30,
         ])->assertSessionHasErrors('price');

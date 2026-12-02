@@ -28,7 +28,7 @@ class TransactionController extends Controller
     {
         Gate::authorize('viewAny', Transaction::class);
 
-        $vehicleTypes = VehicleType::where('is_active', true)->orderBy('name')->get();
+        $vehicleTypes = VehicleType::with('basePriceService')->where('is_active', true)->orderBy('name')->get();
         $services = Service::where('is_active', true)->with(['vehicleType', 'servicePrices'])->orderBy('is_addon')->orderBy('name')->get();
         $washers = Washer::where('is_active', true)->orderBy('name')->get();
         $customers = Customer::orderBy('name')->limit(100)->get();
@@ -39,10 +39,16 @@ class TransactionController extends Controller
             'vehicle_type_id' => $c->vehicle_type_id,
         ])->values();
 
+        $vehiclePriceMap = $vehicleTypes
+            ->pluck('price', 'id')
+            ->map(fn ($p) => (int) $p)
+            ->all();
+
         $priceMap = [];
         foreach ($services as $service) {
             $priceMap[$service->id] = [
                 'default' => (int) $service->price,
+                'is_addon' => (bool) $service->is_addon,
                 'by_vehicle' => $service->servicePrices
                     ->where('is_active', true)
                     ->pluck('price', 'vehicle_type_id')
@@ -64,7 +70,7 @@ class TransactionController extends Controller
 
         $idempotencyKey = Str::uuid()->toString();
 
-        return view('pos.index', compact('vehicleTypes', 'services', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue', 'idempotencyKey'));
+        return view('pos.index', compact('vehicleTypes', 'vehiclePriceMap', 'services', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue', 'idempotencyKey'));
     }
 
     public function index(Request $request): View

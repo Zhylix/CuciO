@@ -17,16 +17,22 @@ class StoreServiceRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->normalizeRupiahFields(['price']);
+
+        if (! $this->boolean('is_addon') && ($this->input('price') === null || $this->input('price') === '')) {
+            $this->merge(['price' => 0]);
+        }
     }
 
     public function rules(): array
     {
+        $isAddon = $this->boolean('is_addon');
+
         return [
             'name' => ['required', 'string', 'max:255'],
             'code' => ['required', 'string', 'max:40', 'unique:services,code'],
             'vehicle_type_id' => ['nullable', 'exists:vehicle_types,id'],
             'is_addon' => ['nullable', 'boolean'],
-            'price' => ['required', 'integer', 'min:1'],
+            'price' => [$isAddon ? 'required' : 'nullable', 'integer', $isAddon ? 'min:1' : 'min:0'],
             'price_change_reason' => ['nullable', 'string', 'max:500'],
             'estimated_minutes' => ['required', 'integer', 'min:5', 'max:600'],
             'description' => ['nullable', 'string', 'max:1000'],

@@ -3,9 +3,11 @@
 namespace App\Http\Requests\Transaction;
 
 use App\Http\Requests\Concerns\ParsesRupiahInput;
+use App\Models\VehicleType;
 use App\Rules\IndonesianPlateNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreTransactionRequest extends FormRequest
 {
@@ -30,6 +32,7 @@ class StoreTransactionRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'transaction_at' => ['nullable', 'date'],
             'customer_id' => ['nullable', 'exists:customers,id'],
             'customer_name' => ['nullable', 'string', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
@@ -51,16 +54,35 @@ class StoreTransactionRequest extends FormRequest
                 'max:500',
             ],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['nullable', 'array'],
             'items.*.service_id' => ['required', Rule::exists('services', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.washer_id' => ['nullable', Rule::exists('washers', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:50'],
         ];
     }
 
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $items = $this->input('items', []);
+            if (is_array($items) && count($items) > 0) {
+                return;
+            }
+
+            $vehicleTypeId = $this->input('vehicle_type_id');
+            $hasVehiclePrice = $vehicleTypeId
+                && ((VehicleType::with('basePriceService')->find($vehicleTypeId)?->price ?? 0) > 0);
+
+            if (! $hasVehiclePrice) {
+                $validator->errors()->add('items', 'Pilih minimal 1 layanan atau tipe kendaraan yang memiliki tarif.');
+            }
+        });
+    }
+
     public function messages(): array
     {
         return [
+            'transaction_at.date' => 'Format tanggal & waktu transaksi tidak valid.',
             'discount_reason.required' => 'Alasan diskon wajib diisi apabila memberikan diskon.',
             'discount_reason.min' => 'Alasan diskon minimal 5 karakter.',
             'discount_amount.integer' => 'Nominal diskon harus berupa angka bulat.',

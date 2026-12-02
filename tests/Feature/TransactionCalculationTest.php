@@ -169,4 +169,138 @@ class TransactionCalculationTest extends TestCase
         $response->assertSee('Payment Method');
         $response->assertSee('Print Receipt');
     }
+
+    public function test_pos_allows_manual_full_transaction_datetime_and_displays_it_in_queue(): void
+    {
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $vt = VehicleType::factory()->create();
+        $service = Service::factory()->create(['price' => 35000]);
+
+        $this->actingAs($cashier)
+            ->get(route('pos.index'))
+            ->assertOk()
+            ->assertSee('name="transaction_at"', false)
+            ->assertSee('type="datetime-local"', false)
+            ->assertSee('step="1"', false);
+
+        $this->actingAs($cashier)->post(route('transactions.store'), [
+            'transaction_at' => '2026-11-30T14:25:36',
+            'plate_number' => 'B 4321 MAN',
+            'vehicle_type_id' => $vt->id,
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'items' => [
+                ['service_id' => $service->id, 'quantity' => 1],
+            ],
+        ])->assertRedirect(route('pos.index'));
+
+        $tx = Transaction::where('plate_number', 'B 4321 MAN')->firstOrFail();
+
+        $this->assertSame('2026-11-30 14:25:36', $tx->transaction_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-30 14:25:36', $tx->paid_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'));
+        $this->assertStringStartsWith('INV-20261130-', $tx->invoice_number);
+
+        $this->actingAs($cashier)
+            ->get(route('pos.index'))
+            ->assertOk()
+            ->assertSee('2026-11-30 14:25:36 WIB');
+    }
+
+    public function test_pos_rejects_invalid_transaction_datetime(): void
+    {
+        $cashier = User::factory()->create(['is_active' => true]);
+        $cashier->assignRole('cashier');
+
+        $service = Service::factory()->create(['price' => 35000]);
+
+        $this->actingAs($cashier)
+            ->from(route('pos.index'))
+            ->post(route('transactions.store'), [
+                'transaction_at' => 'bukan-tanggal',
+                'plate_number' => 'B 9999 ERR',
+                'payment_status' => 'paid',
+                'payment_method' => 'cash',
+                'items' => [
+                    ['service_id' => $service->id, 'quantity' => 1],
+                ],
+            ])
+            ->assertRedirect(route('pos.index'))
+            ->assertSessionHasErrors('transaction_at');
+    }
+
+    public function test_vehicle_type_price_acts_as_base_wash_rate_and_addons_keep_individual_prices(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $this->actingAs($owner)->post(route('vehicle-types.store'), [
+            'name' => 'SUV',
+            'code' => 'SUV',
+            'price' => '50.000',
+            'description' => 'Mobil SUV',
+        ])->assertRedirect();
+
+        $vt = VehicleType::where('code', 'SUV')->firstOrFail();
+        $this->assertSame(50000, $vt->price);
+
+        $this->actingAs($owner)->post(route('services.store'), [
+            'name' => 'Cuci Salju',
+            'code' => 'WASH-01',
+            'is_addon' => 0,
+            'price' => 0,
+            'estimated_minutes' => 30,
+            'is_active' => 1,
+        ])->assertRedirect(route('services.index'));
+
+        $mainService = Service::where('code', 'WASH-01')->firstOrFail();
+        $this->assertSame(0, $mainService->price);
+
+        $addon = Service::factory()->create([
+            'name' => 'Body Wax',
+            'is_addon' => true,
+            'price' => 25000,
+        ]);
+        $washer = Washer::factory()->create(['commission_type' => 'percentage', 'commission_value' => 10]);
+
+        // Case A: Vehicle type (50,000) + main service (0) + addon (25,000) = 75,000
+        $this->actingAs($owner)->post(route('transactions.store'), [
+            'plate_number' => 'B 5555 SUV',
+            'vehicle_type_id' => $vt->id,
+            'washer_id' => $washer->id,
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'items' => [
+                ['service_id' => $mainService->id, 'quantity' => 1, 'washer_id' => $washer->id],
+                ['service_id' => $addon->id, 'quantity' => 1, 'washer_id' => $washer->id],
+            ],
+        ])->assertRedirect(route('pos.index'));
+
+        $tx = Transaction::where('plate_number', 'B 5555 SUV')->firstOrFail();
+        $this->assertSame(75000, $tx->subtotal);
+        $this->assertSame(75000, $tx->total_amount);
+        $this->assertSame(7500, $tx->washer_commission);
+        $this->assertDatabaseHas('transaction_items', [
+            'transaction_id' => $tx->id,
+            'service_id' => null,
+            'service_name' => 'Cuci SUV',
+            'unit_price' => 50000,
+            'subtotal' => 50000,
+        ]);
+
+        // Case B: Vehicle type only (no items selected) = 50,000
+        $this->actingAs($owner)->post(route('transactions.store'), [
+            'plate_number' => 'B 6666 SUV',
+            'vehicle_type_id' => $vt->id,
+            'payment_status' => 'paid',
+            'payment_method' => 'qris',
+        ])->assertRedirect(route('pos.index'));
+
+        $this->assertDatabaseHas('transactions', [
+            'plate_number' => 'B 6666 SUV',
+            'subtotal' => 50000,
+            'total_amount' => 50000,
+        ]);
+    }
 }

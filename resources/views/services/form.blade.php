@@ -9,7 +9,7 @@
         'quantity_used' => $r->quantity_used,
     ])->values()->all());
 @endphp
-<div class="max-w-2xl" x-data="{ recipes: @js($initialRecipes) }">
+<div class="max-w-2xl" x-data="{ recipes: @js($initialRecipes), isAddon: @js((bool) old('is_addon', $service->is_addon)) }">
     <x-card :title="$service->exists ? __('app.edit') . ' ' . $service->name : __('app.create') . ' ' . __('app.services')">
         <form action="{{ $service->exists ? route('services.update', $service) : route('services.store') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
             @csrf
@@ -29,11 +29,23 @@
                 </x-select>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.unit_price') }} (Rp) <span class="text-rose-500">*</span></label>
-                    <x-rupiah-input name="price" :value="old('price', $service->price)" required />
-                    @if($service->exists && ! auth()->user()->isOwner())
-                        <p class="text-xs text-amber-600 mt-1">{{ __('app.price_request_submitted') }}</p>
-                    @endif
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.unit_price') }} (Rp) <span x-show="isAddon" class="text-rose-500">*</span></label>
+                    <template x-if="isAddon">
+                        <div>
+                            <x-rupiah-input name="price" :value="old('price', $service->price)" required />
+                            @if($service->exists && ! auth()->user()->isOwner())
+                                <p class="text-xs text-amber-600 mt-1">{{ __('app.price_request_submitted') }}</p>
+                            @endif
+                        </div>
+                    </template>
+                    <template x-if="!isAddon">
+                        <div>
+                            <input type="hidden" name="price" value="0">
+                            <div class="min-h-[44px] lg:min-h-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 lg:py-2 text-xs text-slate-600 flex items-center">
+                                {{ __('pos.price_included_in_vehicle_type') }}
+                            </div>
+                        </div>
+                    </template>
                 </div>
 
                 <x-input name="estimated_minutes" type="number" label="Minutes" :value="old('estimated_minutes', $service->estimated_minutes)" min="5" required />
@@ -45,7 +57,7 @@
 
             <div class="flex items-center gap-6">
                 <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                    <input type="checkbox" name="is_addon" value="1" @checked(old('is_addon', $service->is_addon)) class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+                    <input type="checkbox" name="is_addon" value="1" x-model="isAddon" @checked(old('is_addon', $service->is_addon)) class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
                     <span>{{ __('pos.addons') }}</span>
                 </label>
                 <label class="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
