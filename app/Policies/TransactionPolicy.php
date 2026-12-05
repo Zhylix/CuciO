@@ -37,7 +37,17 @@ class TransactionPolicy
 
     public function delete(User $user, Transaction $transaction): bool
     {
-        return $user->hasAnyRole(['owner', 'manager']);
+        if ($user->hasAnyRole(['owner', 'manager'])) {
+            return true;
+        }
+
+        if ($user->hasRole('cashier')) {
+            return $transaction->payment_status === 'unpaid'
+                && in_array($transaction->wash_status, ['waiting', 'washing', 'ready'], true)
+                && ($transaction->transaction_at?->timezone('Asia/Jakarta')->isToday() ?? false);
+        }
+
+        return false;
     }
 
     public function completeUnpaid(User $user, Transaction $transaction): bool

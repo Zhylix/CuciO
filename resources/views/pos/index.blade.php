@@ -172,6 +172,14 @@
                 showOverride: false,
                 reason: ''
             },
+            deleteModal: {
+                open: false,
+                plate: '',
+                invoice: '',
+                amount: '',
+                deleteUrl: '',
+                reason: ''
+            },
             openUnpaidModal(payload) {
                 this.confirmModal = {
                     open: true,
@@ -182,6 +190,16 @@
                     statusUrl: payload.statusUrl,
                     canOverride: payload.canOverride,
                     showOverride: false,
+                    reason: ''
+                };
+            },
+            openDeleteModal(payload) {
+                this.deleteModal = {
+                    open: true,
+                    plate: payload.plate,
+                    invoice: payload.invoice,
+                    amount: payload.amount,
+                    deleteUrl: payload.deleteUrl,
                     reason: ''
                 };
             }
@@ -236,11 +254,26 @@
                     <div class="text-xs text-slate-700">
                         {{ $tx->items->pluck('service_name')->implode(', ') }}
                     </div>
-                    <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
                         <span class="text-xs font-semibold tabular-nums {{ $tx->payment_status === 'paid' ? 'text-emerald-600' : 'text-rose-600' }}">
                             {{ __('pos.payment_statuses.' . $tx->payment_status) }} · {{ $formattedTotal }}
                         </span>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            @can('delete', $tx)
+                                <button type="button"
+                                        @click="openDeleteModal({
+                                            plate: @js($tx->plate_number && $tx->plate_number !== '-' ? $tx->plate_number : ($tx->vehicleType?->name ?? $tx->invoice_number)),
+                                            invoice: @js($tx->invoice_number),
+                                            amount: @js($formattedTotal),
+                                            deleteUrl: @js(route('transactions.destroy', $tx))
+                                        })"
+                                        title="{{ __('pos.delete_queue') }}"
+                                        aria-label="{{ __('pos.delete_queue') }}"
+                                        class="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-2 sm:px-2 sm:py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 active:bg-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition cursor-pointer">
+                                    <x-icon name="trash" class="w-3.5 h-3.5" />
+                                    <span>{{ __('app.delete') }}</span>
+                                </button>
+                            @endcan
                             @if($tx->payment_status === 'unpaid')
                                 <form action="{{ route('transactions.pay', $tx) }}" method="POST">
                                     @csrf
@@ -346,6 +379,63 @@
                         </x-button>
                     </form>
                 </template>
+            </div>
+        </div>
+
+        <!-- Delete Queue Confirmation Modal -->
+        <div x-show="deleteModal.open"
+             x-cloak
+             x-transition.opacity.duration.150ms
+             class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4"
+             @keydown.escape.window="deleteModal.open = false">
+            <div class="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 sm:max-w-md w-full p-5 sm:p-6 space-y-4 shadow-xl max-h-[90dvh] overflow-y-auto safe-bottom-bar" @click.outside="deleteModal.open = false">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-3 min-w-0">
+                        <div class="h-10 w-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                            <x-icon name="trash" class="w-5 h-5" />
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-base font-bold text-slate-900">{{ __('pos.delete_queue_modal_title') }}</h3>
+                            <p class="text-xs text-slate-500 mt-0.5 font-mono truncate">
+                                <span x-text="deleteModal.plate"></span> · <span x-text="deleteModal.invoice"></span> · <span x-text="deleteModal.amount"></span>
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" @click="deleteModal.open = false" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer" aria-label="Close">
+                        <x-icon name="x-mark" class="w-5 h-5" />
+                    </button>
+                </div>
+
+                <p class="text-sm text-slate-600">
+                    {{ __('pos.delete_queue_modal_body') }}
+                </p>
+
+                <form :action="deleteModal.deleteUrl" method="POST" class="space-y-4">
+                    @csrf
+                    @method('DELETE')
+                    <input type="hidden" name="redirect_to" value="pos">
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.delete_queue_reason_label') }}</label>
+                        <textarea name="reason"
+                                  x-model="deleteModal.reason"
+                                  rows="2"
+                                  minlength="5"
+                                  maxlength="500"
+                                  required
+                                  placeholder="{{ __('pos.delete_queue_reason_placeholder') }}"
+                                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"></textarea>
+                    </div>
+
+                    <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+                        <x-button type="button" variant="secondary" size="md" class="w-full sm:w-auto" @click="deleteModal.open = false">
+                            {{ __('app.cancel') }}
+                        </x-button>
+                        <x-button type="submit" variant="danger" size="md" class="w-full sm:w-auto" x-bind:disabled="deleteModal.reason.trim().length < 5">
+                            {{ __('pos.confirm_delete_queue') }}
+                        </x-button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>

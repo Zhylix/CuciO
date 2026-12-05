@@ -79,7 +79,7 @@ class TransactionController extends Controller
 
         $transactions = Transaction::with(['vehicleType', 'washer', 'cashier', 'customer'])
             ->when($request->filled('search'), function ($q) use ($request): void {
-                $term = '%' . $request->string('search') . '%';
+                $term = '%'.$request->string('search').'%';
                 $q->where(function ($sub) use ($term): void {
                     $sub->where('invoice_number', 'like', $term)
                         ->orWhere('plate_number', 'like', $term)
@@ -115,11 +115,11 @@ class TransactionController extends Controller
         $idemKey = $request->input('_idempotency_key');
         $cleanIdemKey = (is_string($idemKey) && trim($idemKey) !== '') ? substr(trim($idemKey), 0, 64) : null;
         $cacheKey = $cleanIdemKey !== null
-            ? 'pos_idem:' . $request->user()->id . ':' . $cleanIdemKey
+            ? 'pos_idem:'.$request->user()->id.':'.$cleanIdemKey
             : null;
 
         if ($cacheKey !== null && ! Cache::add($cacheKey, true, now()->addMinutes(10))) {
-            $existing = \App\Models\Transaction::where('idempotency_key', $cleanIdemKey)->first();
+            $existing = Transaction::where('idempotency_key', $cleanIdemKey)->first();
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'Transaksi sudah diproses.', 'transaction_id' => $existing?->id], 200);
             }
@@ -157,7 +157,7 @@ class TransactionController extends Controller
 
         return redirect()
             ->route('pos.index')
-            ->with('success', __('pos.transaction_created') . " ({$transaction->invoice_number})");
+            ->with('success', __('pos.transaction_created')." ({$transaction->invoice_number})");
     }
 
     public function show(Transaction $transaction): View
@@ -242,9 +242,16 @@ class TransactionController extends Controller
 
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:5', 'max:500'],
+            'redirect_to' => ['nullable', 'string', 'in:pos,transactions'],
         ]);
 
         $this->transactionService->delete($transaction, $request->user(), $validated['reason']);
+
+        if (($validated['redirect_to'] ?? null) === 'pos') {
+            return redirect()
+                ->route('pos.index')
+                ->with('success', __('pos.queue_deleted'));
+        }
 
         return redirect()
             ->route('transactions.index')
