@@ -4,6 +4,7 @@ namespace App\Jobs\Sheets;
 
 use App\Services\Sheets\SheetsSyncService;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Queue\Queueable;
 
 class SyncModelToSheetJob implements ShouldQueue
@@ -23,12 +24,16 @@ class SyncModelToSheetJob implements ShouldQueue
     public function handle(SheetsSyncService $syncService): void
     {
         $query = $this->modelClass::query();
-        if (method_exists($this->modelClass, 'withTrashed')) {
+        if (in_array(SoftDeletes::class, class_uses_recursive($this->modelClass), true)) {
             $query->withTrashed();
         }
 
         $model = $query->find($this->modelId);
         if (! $model) {
+            return;
+        }
+
+        if ($this->action === 'upsert' && method_exists($model, 'trashed') && $model->trashed()) {
             return;
         }
 

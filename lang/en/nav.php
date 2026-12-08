@@ -15,6 +15,7 @@ return [
     'suppliers' => 'Suppliers',
     'expenses' => 'Expenses',
     'expense_categories' => 'Expense Categories',
+    'sales' => 'Sales',
     'reports' => 'Reports',
     'users' => 'Staff & Users',
     'activity_logs' => 'Activity Logs',

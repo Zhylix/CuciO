@@ -24,5 +24,9 @@ return [
         'inventory_usage' => 'Inventory Usage',
         'stock_balance' => 'Stock Balance',
         'monthly_summary' => 'Monthly Summary',
+        'sales_daily' => 'Penjualan Harian',
+        'sales_weekly' => 'Penjualan Mingguan',
+        'sales_monthly' => 'Penjualan Bulanan',
+        'sales_comparison' => 'Perbandingan Sales',
     ],
 ];

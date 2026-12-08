@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'title' => 'Sales & Comparison',
+    'subtitle' => 'Total sales (paid transactions) per day, week, and month.',
+    'daily' => 'Daily',
+    'weekly' => 'Weekly',
+    'monthly' => 'Monthly',
+    'comparison' => 'Sales Comparison',
+    'day' => 'Today vs yesterday',
+    'week' => 'This week vs last week',
+    'month' => 'This month vs last month',
+    'current' => 'Current',
+    'previous' => 'Previous',
+    'period' => 'Period',
+    'transactions' => 'Transactions',
+    'total' => 'Total Price',
+    'difference' => 'Difference',
+    'change' => 'Change',
+    'status' => 'Status',
+    'up' => 'Up',
+    'down' => 'Down',
+    'same' => 'Unchanged',
+    'grand_total' => 'TOTAL',
+    'no_data' => 'No sales data yet.',
+    'view_all' => 'View sales details',
+    'vs_previous' => 'vs previous',
+];

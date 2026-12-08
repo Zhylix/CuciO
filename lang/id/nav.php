@@ -15,6 +15,7 @@ return [
     'suppliers' => 'Supplier',
     'expenses' => 'Pengeluaran',
     'expense_categories' => 'Kategori Pengeluaran',
+    'sales' => 'Penjualan',
     'reports' => 'Laporan',
     'users' => 'Pegawai & Akun',
     'activity_logs' => 'Log Aktivitas',

@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'title' => 'Penjualan & Perbandingan',
+    'subtitle' => 'Total penjualan (transaksi lunas) per hari, minggu, dan bulan.',
+    'daily' => 'Per Hari',
+    'weekly' => 'Per Minggu',
+    'monthly' => 'Per Bulan',
+    'comparison' => 'Perbandingan Sales',
+    'day' => 'Hari ini vs kemarin',
+    'week' => 'Minggu ini vs minggu lalu',
+    'month' => 'Bulan ini vs bulan lalu',
+    'current' => 'Sekarang',
+    'previous' => 'Sebelumnya',
+    'period' => 'Periode',
+    'transactions' => 'Jumlah Transaksi',
+    'total' => 'Total Harga',
+    'difference' => 'Selisih',
+    'change' => 'Perubahan',
+    'status' => 'Status',
+    'up' => 'Naik',
+    'down' => 'Turun',
+    'same' => 'Tetap',
+    'grand_total' => 'TOTAL',
+    'no_data' => 'Belum ada data penjualan.',
+    'view_all' => 'Lihat detail penjualan',
+    'vs_previous' => 'vs sebelumnya',
+];

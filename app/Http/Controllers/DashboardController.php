@@ -5,11 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\ServicePriceRequest;
 use App\Models\Transaction;
 use App\Services\ReportService;
+use App\Services\SalesReportService;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __invoke(ReportService $reportService): View
+    public function __invoke(ReportService $reportService, SalesReportService $salesReportService): View
     {
         $stats = $reportService->getDashboardStats();
 
@@ -43,7 +44,10 @@ class DashboardController extends Controller
         $unpaidCompletedCount = (int) ($unpaidCompletedStats->total_count ?? 0);
         $unpaidCompletedAmount = (int) ($unpaidCompletedStats->total_amount ?? 0);
 
+        $salesComparisons = $salesReportService->getComparisons();
+
         return view('dashboard', compact(
+            'salesComparisons',
             'stats',
             'todayTransactions',
             'activeQueueCount',

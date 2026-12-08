@@ -26,6 +26,28 @@
         @endforeach
     </div>
 
+    <!-- Sales comparison vs previous period -->
+    @can('reports.view')
+        <x-card :title="__('sales.comparison')">
+            <x-slot:actions>
+                <a href="{{ route('sales.index') }}" class="text-sm font-medium text-brand-600 hover:underline">{{ __('sales.view_all') }}</a>
+            </x-slot:actions>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
+                @foreach(['day', 'week', 'month'] as $key)
+                    @php $c = $salesComparisons[$key]; @endphp
+                    <div>
+                        <div class="text-xs text-slate-500">{{ __('sales.'.$key) }}</div>
+                        <div class="text-lg font-bold text-slate-900">{{ \App\Support\Currency::idr($c['current']) }}</div>
+                        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <span>{{ __('sales.previous') }}: {{ \App\Support\Currency::idr($c['previous']) }}</span>
+                            @include('sales._trend', ['trend' => $c['trend'], 'percent' => $c['percent']])
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </x-card>
+    @endcan
+
     <!-- Unpaid Completed Receivables Alert -->
     @if(($unpaidCompletedCount ?? 0) > 0)
         <x-alert variant="warning" :title="__('app.unpaid_completed_title')">

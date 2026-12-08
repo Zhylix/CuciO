@@ -15,6 +15,7 @@ use App\Http\Controllers\InventoryUsageController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SalesController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\ServicePriceController;
 use App\Http\Controllers\ServicePriceRequestController;
@@ -87,6 +88,7 @@ Route::middleware('auth')->group(function (): void {
     // Expenses & Reports
     Route::resource('expenses', ExpenseController::class)->except(['show', 'create']);
     Route::get('/expenses/{expense}/receipt', [ExpenseController::class, 'receipt'])->name('expenses.receipt');
+    Route::get('/sales', [SalesController::class, 'index'])->name('sales.index');
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/export-excel', [ReportController::class, 'exportExcel'])->name('reports.export-excel');
     Route::get('/reports/export-pdf', [ReportController::class, 'exportPdf'])->name('reports.export-pdf');

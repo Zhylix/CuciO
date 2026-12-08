@@ -10,6 +10,7 @@ use App\Models\InventoryUsage;
 use App\Models\SheetSyncLog;
 use App\Models\Transaction;
 use App\Services\ReportService;
+use App\Services\SalesReportService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Throwable;
@@ -19,7 +20,8 @@ class SheetsSyncService
     public function __construct(
         private readonly SheetsClientInterface $client,
         private readonly SheetsFormatter $formatter,
-        private readonly ReportService $reportService
+        private readonly ReportService $reportService,
+        private readonly SalesReportService $salesReportService
     ) {}
 
     public function setup(): void
@@ -93,6 +95,16 @@ class SheetsSyncService
             if ($model instanceof Expense) {
                 $this->syncExpenses($jobName);
                 $this->syncExpenseSummary($jobName);
+            }
+
+            if ($model instanceof Transaction && $action === 'upsert') {
+                $this->syncSalesTabs($jobName);
+            }
+
+            if ($model instanceof Transaction && $action === 'delete' && $model->trashed()) {
+                $this->syncIncome($jobName);
+                $this->syncMonthlySummary($jobName);
+                $this->syncSalesTabs($jobName);
             }
         } catch (Throwable $e) {
             $log->update([
@@ -253,6 +265,47 @@ class SheetsSyncService
         return $this->executeAndLog($jobName, $tabName, 'summary', $rows);
     }
 
+    public function syncSalesDaily(string $jobName = 'SyncSalesDailyJob'): int
+    {
+        return $this->syncSalesTab('sales_daily', 'Penjualan Harian', $this->salesReportService->getDailyRows(60), $jobName);
+    }
+
+    public function syncSalesWeekly(string $jobName = 'SyncSalesWeeklyJob'): int
+    {
+        return $this->syncSalesTab('sales_weekly', 'Penjualan Mingguan', $this->salesReportService->getWeeklyRows(26), $jobName);
+    }
+
+    public function syncSalesMonthly(string $jobName = 'SyncSalesMonthlyJob'): int
+    {
+        return $this->syncSalesTab('sales_monthly', 'Penjualan Bulanan', $this->salesReportService->getMonthlyRows(12), $jobName);
+    }
+
+    public function syncSalesComparison(string $jobName = 'SyncSalesComparisonJob'): int
+    {
+        $tabName = config('sheets.tabs.sales_comparison', 'Perbandingan Sales');
+        $rows = array_merge(
+            [$this->formatter->headersFor('sales_comparison')],
+            $this->formatter->formatSalesComparisonRows($this->salesReportService->getComparisons())
+        );
+
+        return $this->executeAndLog($jobName, $tabName, 'summary', $rows);
+    }
+
+    public function syncSalesTabs(string $jobName = 'SyncSalesTabsJob'): void
+    {
+        $this->syncSalesDaily($jobName);
+        $this->syncSalesWeekly($jobName);
+        $this->syncSalesMonthly($jobName);
+        $this->syncSalesComparison($jobName);
+    }
+
+    private function syncSalesTab(string $key, string $default, Collection $data, string $jobName): int
+    {
+        $rows = array_merge([$this->formatter->headersFor($key)], $this->formatter->formatSalesRows($data));
+
+        return $this->executeAndLog($jobName, config("sheets.tabs.$key", $default), 'summary', $rows);
+    }
+
     public function syncExpenseSummary(string $jobName = 'SyncExpenseSummaryJob'): int
     {
         $tabName = config('sheets.tabs.expense_summary', 'Expense Summary');
@@ -269,6 +322,7 @@ class SheetsSyncService
         $this->syncStockBalance($jobName);
         $this->syncMonthlySummary($jobName);
         $this->syncExpenseSummary($jobName);
+        $this->syncSalesTabs($jobName);
     }
 
     public function rebuildAll(string $jobName = 'RebuildSheetsJob'): void
@@ -281,6 +335,7 @@ class SheetsSyncService
         $this->syncInventoryUsage($jobName);
         $this->syncStockBalance($jobName);
         $this->syncMonthlySummary($jobName);
+        $this->syncSalesTabs($jobName);
     }
 
     private function getExpenseCategorySubtotals(): Collection

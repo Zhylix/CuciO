@@ -15,21 +15,10 @@ class SheetsFormatter
     {
         return match ($tabKey) {
             'income' => [
-                'Invoice Number',
-                'Transaction Date (Asia/Jakarta)',
-                'Customer Name',
-                'Plate Number',
-                'Vehicle Type',
-                'Services',
-                'Washer',
-                'Cashier',
-                'Wash Status',
-                'Payment Status',
-                'Payment Method',
-                'Subtotal (IDR)',
-                'Discount (IDR)',
-                'Total Amount (IDR)',
-                'Washer Commission (IDR)',
+                'Waktu',
+                'Tipe Mobil',
+                'Tipe Pembayaran',
+                'Harga (IDR)',
             ],
             'expenses' => [
                 'ID',
@@ -91,32 +80,21 @@ class SheetsFormatter
                 'Washer Commissions (IDR)',
                 'Net Profit (IDR)',
             ],
+            'sales_daily' => ['Tanggal', 'Jumlah Transaksi', 'Total Harga (IDR)', 'Selisih vs Hari Sebelumnya (IDR)', 'Perubahan (%)', 'Status'],
+            'sales_weekly' => ['Minggu', 'Jumlah Transaksi', 'Total Harga (IDR)', 'Selisih vs Minggu Sebelumnya (IDR)', 'Perubahan (%)', 'Status'],
+            'sales_monthly' => ['Bulan', 'Jumlah Transaksi', 'Total Harga (IDR)', 'Selisih vs Bulan Sebelumnya (IDR)', 'Perubahan (%)', 'Status'],
+            'sales_comparison' => ['Perbandingan', 'Periode Sekarang', 'Total Sekarang (IDR)', 'Periode Sebelumnya', 'Total Sebelumnya (IDR)', 'Selisih (IDR)', 'Perubahan (%)', 'Status'],
             default => [],
         };
     }
 
     public function formatIncome(Transaction $tx): array
     {
-        $services = $tx->items
-            ->map(fn ($item) => "{$item->service_name} x{$item->quantity}")
-            ->implode(', ');
-
         return [
-            $tx->invoice_number,
-            $tx->transaction_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
-            $tx->customer?->name ?? $tx->customer_name ?? 'Walk-in Customer',
-            $tx->plate_number,
+            $tx->transaction_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i'),
             $tx->vehicleType?->name ?? '-',
-            $services,
-            $tx->washer?->name ?? '-',
-            $tx->cashier?->name ?? '-',
-            ucfirst($tx->wash_status),
-            ucfirst($tx->payment_status),
-            strtoupper($tx->payment_method),
-            (int) $tx->subtotal,
-            (int) $tx->discount_amount,
+            strtoupper((string) $tx->payment_method),
             (int) $tx->total_amount,
-            (int) $tx->washer_commission,
         ];
     }
 
@@ -226,5 +204,57 @@ class SheetsFormatter
         }
 
         return $formatted;
+    }
+
+    public static function trendLabel(string $trend): string
+    {
+        return match ($trend) {
+            'up' => 'Naik',
+            'down' => 'Turun',
+            default => 'Tetap',
+        };
+    }
+
+    /**
+     * Rows per period (day/week/month) with a trailing TOTAL row.
+     */
+    public function formatSalesRows(Collection $rows): array
+    {
+        $formatted = $rows->map(fn (array $row) => [
+            $row['label'],
+            $row['transactions'],
+            $row['total'],
+            $row['difference'],
+            $row['percent'] === null ? '-' : $row['percent'],
+            self::trendLabel($row['trend']),
+        ])->values()->all();
+
+        if ($formatted !== []) {
+            $formatted[] = ['TOTAL', (int) $rows->sum('transactions'), (int) $rows->sum('total'), '', '', ''];
+        }
+
+        return $formatted;
+    }
+
+    public function formatSalesComparisonRows(array $comparisons): array
+    {
+        $names = ['day' => 'Hari ini vs kemarin', 'week' => 'Minggu ini vs minggu lalu', 'month' => 'Bulan ini vs bulan lalu'];
+        $rows = [];
+
+        foreach ($names as $key => $name) {
+            $c = $comparisons[$key];
+            $rows[] = [
+                $name,
+                $c['current_label'],
+                $c['current'],
+                $c['previous_label'],
+                $c['previous'],
+                $c['difference'],
+                $c['percent'] === null ? '-' : $c['percent'],
+                self::trendLabel($c['trend']),
+            ];
+        }
+
+        return $rows;
     }
 }

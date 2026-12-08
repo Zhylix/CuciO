@@ -150,6 +150,12 @@
                         </a>
                     @endcan
                     @can('reports.view')
+                        <a href="{{ route('sales.index') }}" class="flex items-center gap-3 px-3 py-2 rounded-lg {{ request()->routeIs('sales.*') ? 'bg-brand-500/15 text-brand-300 ring-1 ring-inset ring-brand-500/25 font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
+                            <x-icon name="banknotes" />
+                            <span>{{ __('nav.sales') }}</span>
+                        </a>
+                    @endcan
+                    @can('reports.view')
                         <a href="{{ route('reports.index') }}" class="flex items-center gap-3 px-3 py-2 rounded-lg {{ request()->routeIs('reports.*') ? 'bg-brand-500/15 text-brand-300 ring-1 ring-inset ring-brand-500/25 font-semibold' : 'text-slate-300 hover:bg-slate-800' }}">
                             <x-icon name="chart-bar" />
                             <span>{{ __('nav.reports') }}</span>

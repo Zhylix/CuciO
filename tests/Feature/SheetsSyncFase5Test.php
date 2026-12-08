@@ -39,7 +39,7 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertSame('Stock Balance', config('sheets.tabs.stock_balance'));
         $this->assertSame('Monthly Summary', config('sheets.tabs.monthly_summary'));
 
-        $this->assertSame('Invoice Number', $formatter->headersFor('income')[0]);
+        $this->assertSame('Waktu', $formatter->headersFor('income')[0]);
         $this->assertSame('Expense Date', $formatter->headersFor('expenses')[1]);
         $this->assertSame('Purchase Date', $formatter->headersFor('inventory_purchases')[1]);
         $this->assertSame('Usage Date', $formatter->headersFor('inventory_usage')[1]);
@@ -245,5 +245,63 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertSame(['UTILITIES', 'Listrik & Air', 2, 200000], $summaryRows[1] ?? null);
         $this->assertSame(['OPS', 'Operasional', 1, 50000], $summaryRows[2] ?? null);
         $this->assertSame(['', 'TOTAL', 3, 250000], $summaryRows[3] ?? null);
+    }
+
+    public function test_deleting_soft_deleted_transaction_removes_it_from_google_sheets_and_updates_summary(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $service = Service::factory()->create(['price' => 50000]);
+
+        $tx = Transaction::withoutEvents(function () use ($owner, $service): Transaction {
+            $t = Transaction::create([
+                'invoice_number' => 'INV-20261205-0099',
+                'plate_number' => 'B 9999 DEL',
+                'cashier_id' => $owner->id,
+                'wash_status' => 'waiting',
+                'payment_status' => 'unpaid',
+                'payment_method' => 'cash',
+                'subtotal' => $service->price,
+                'discount_amount' => 0,
+                'total_amount' => $service->price,
+                'washer_commission' => 0,
+                'transaction_at' => now(),
+                'sheet_row_id' => 2,
+            ]);
+            $t->delete();
+
+            return $t;
+        });
+
+        $deletedRows = [];
+        $replacedTabs = [];
+
+        $fakeClient = \Mockery::mock(SheetsClientInterface::class);
+        $fakeClient->shouldReceive('isEnabled')->andReturn(true);
+        $fakeClient->shouldReceive('deleteRow')->once()->andReturnUsing(function (string $tabName, int $rowNumber) use (&$deletedRows): void {
+            $deletedRows[] = [$tabName, $rowNumber];
+        });
+        $fakeClient->shouldReceive('replaceTab')->andReturnUsing(function (string $tabName, array $rows) use (&$replacedTabs): void {
+            $replacedTabs[$tabName] = $rows;
+        });
+        $fakeClient->shouldNotReceive('appendRow');
+        $fakeClient->shouldNotReceive('updateRow');
+
+        $this->app->instance(SheetsClientInterface::class, $fakeClient);
+
+        // Upsert on a trashed model should be ignored
+        (new SyncModelToSheetJob(Transaction::class, $tx->id, 'upsert'))
+            ->handle(app(SheetsSyncService::class));
+
+        // Delete job finds the soft-deleted transaction, deletes row, and refreshes Income + Monthly Summary
+        (new SyncModelToSheetJob(Transaction::class, $tx->id, 'delete'))
+            ->handle(app(SheetsSyncService::class));
+
+        $this->assertSame([['Income', 2]], $deletedRows);
+        $this->assertNull($tx->fresh()->sheet_row_id);
+        $this->assertArrayHasKey('Income', $replacedTabs);
+        $this->assertCount(1, $replacedTabs['Income']); // Header only; deleted transaction excluded
+        $this->assertArrayHasKey('Monthly Summary', $replacedTabs);
     }
 }
