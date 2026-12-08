@@ -68,21 +68,32 @@ class ReportController extends Controller
 
     private function resolveParams(Request $request): array
     {
+        $request->validate([
+            'type' => ['nullable', 'string'],
+            'start_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date'],
+            'washer_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
         $type = (string) $request->input('type', 'daily_income');
         if (! array_key_exists($type, ReportService::REPORT_TYPES)) {
             $type = 'daily_income';
         }
 
         $startDate = $request->filled('start_date')
-            ? Carbon::parse($request->string('start_date'))
+            ? Carbon::parse($request->string('start_date'))->startOfDay()
             : now()->startOfMonth();
 
         $endDate = $request->filled('end_date')
-            ? Carbon::parse($request->string('end_date'))
+            ? Carbon::parse($request->string('end_date'))->endOfDay()
             : now();
 
         if ($endDate->lt($startDate)) {
-            $endDate = $startDate->copy();
+            $endDate = $startDate->copy()->endOfDay();
+        }
+
+        if ($startDate->diffInDays($endDate) > 366) {
+            $endDate = $startDate->copy()->addDays(366)->endOfDay();
         }
 
         $washerId = $request->filled('washer_id') ? $request->integer('washer_id') : null;

@@ -20,6 +20,13 @@ class LocaleController extends Controller
             $request->user()->update(['locale' => $locale]);
         }
 
-        return back();
+        $previousUrl = url()->previous();
+        $previousHost = parse_url($previousUrl, PHP_URL_HOST);
+
+        if ($previousHost !== null && strcasecmp($previousHost, $request->getHost()) === 0) {
+            return redirect()->to($previousUrl);
+        }
+
+        return redirect()->route($request->user() ? 'dashboard' : 'login');
     }
 }

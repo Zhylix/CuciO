@@ -106,7 +106,21 @@ class ExpenseController extends Controller
 
         abort_unless($expense->receipt_path && Storage::disk('local')->exists($expense->receipt_path), 404);
 
-        return Storage::disk('local')->response($expense->receipt_path);
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ];
+
+        $extension = strtolower(pathinfo($expense->receipt_path, PATHINFO_EXTENSION));
+        if ($extension === 'pdf') {
+            return Storage::disk('local')->download(
+                $expense->receipt_path,
+                'expense-receipt-' . $expense->id . '.pdf',
+                $headers
+            );
+        }
+
+        return Storage::disk('local')->response($expense->receipt_path, null, $headers);
     }
 
     public function destroy(Expense $expense): RedirectResponse

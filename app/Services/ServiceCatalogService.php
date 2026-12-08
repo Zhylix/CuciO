@@ -10,6 +10,7 @@ use App\Support\ImageStorage;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ServiceCatalogService
 {
@@ -119,48 +120,63 @@ class ServiceCatalogService
             throw new AuthorizationException(__('app.unauthorized'));
         }
 
-        if ($request->status !== 'pending') {
-            return $request;
-        }
-
         return DB::transaction(function () use ($request, $reviewer, $note): ServicePriceRequest {
-            $action = $request->action ?? 'update_price';
+            $lockedRequest = ServicePriceRequest::lockForUpdate()->findOrFail($request->id);
 
-            if ($action === 'delete_price' && $request->vehicle_type_id) {
+            if ($lockedRequest->status !== 'pending') {
+                return $lockedRequest;
+            }
+
+            $action = $lockedRequest->action ?? 'update_price';
+            $service = $lockedRequest->service;
+
+            if ($action === 'delete_price' && $lockedRequest->vehicle_type_id) {
                 ServicePrice::query()
-                    ->where('service_id', $request->service_id)
-                    ->where('vehicle_type_id', $request->vehicle_type_id)
+                    ->where('service_id', $lockedRequest->service_id)
+                    ->where('vehicle_type_id', $lockedRequest->vehicle_type_id)
                     ->delete();
             } elseif ($action === 'activate_service') {
-                $request->service->update([
-                    'price' => $request->proposed_price,
+                if (! $service) {
+                    throw ValidationException::withMessages([
+                        'service' => 'Layanan terkait sudah dihapus dan tidak dapat diaktifkan.',
+                    ]);
+                }
+
+                $service->update([
+                    'price' => $lockedRequest->proposed_price,
                     'is_active' => true,
                 ]);
-            } elseif ($request->vehicle_type_id) {
+            } elseif ($lockedRequest->vehicle_type_id) {
                 ServicePrice::updateOrCreate(
                     [
-                        'service_id' => $request->service_id,
-                        'vehicle_type_id' => $request->vehicle_type_id,
+                        'service_id' => $lockedRequest->service_id,
+                        'vehicle_type_id' => $lockedRequest->vehicle_type_id,
                     ],
                     [
-                        'price' => $request->proposed_price,
+                        'price' => $lockedRequest->proposed_price,
                         'is_active' => true,
                     ]
                 );
             } else {
-                $request->service->update([
-                    'price' => $request->proposed_price,
+                if (! $service) {
+                    throw ValidationException::withMessages([
+                        'service' => 'Layanan terkait sudah dihapus dan tidak dapat diperbarui.',
+                    ]);
+                }
+
+                $service->update([
+                    'price' => $lockedRequest->proposed_price,
                 ]);
             }
 
-            $request->update([
+            $lockedRequest->update([
                 'status' => 'approved',
                 'reviewed_by' => $reviewer->id,
                 'review_note' => $note,
                 'reviewed_at' => now(),
             ]);
 
-            return $request->refresh();
+            return $lockedRequest->refresh();
         });
     }
 
@@ -170,18 +186,22 @@ class ServiceCatalogService
             throw new AuthorizationException(__('app.unauthorized'));
         }
 
-        if ($request->status !== 'pending') {
-            return $request;
-        }
+        return DB::transaction(function () use ($request, $reviewer, $note): ServicePriceRequest {
+            $lockedRequest = ServicePriceRequest::lockForUpdate()->findOrFail($request->id);
 
-        $request->update([
-            'status' => 'rejected',
-            'reviewed_by' => $reviewer->id,
-            'review_note' => $note,
-            'reviewed_at' => now(),
-        ]);
+            if ($lockedRequest->status !== 'pending') {
+                return $lockedRequest;
+            }
 
-        return $request->refresh();
+            $lockedRequest->update([
+                'status' => 'rejected',
+                'reviewed_by' => $reviewer->id,
+                'review_note' => $note,
+                'reviewed_at' => now(),
+            ]);
+
+            return $lockedRequest->refresh();
+        });
     }
 
     private function syncRecipes(Service $service, array $recipes): void

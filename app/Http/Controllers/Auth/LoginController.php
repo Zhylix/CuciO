@@ -52,8 +52,10 @@ class LoginController extends Controller
         $remember = $request->boolean('remember');
 
         if ($user->hasTwoFactorEnabled()) {
+            $request->session()->regenerate();
             $request->session()->put('two_factor:user_id', $user->id);
             $request->session()->put('two_factor:remember', $remember);
+            $request->session()->put('two_factor:expires_at', now()->addMinutes(5)->timestamp);
 
             return redirect()->route('two-factor.challenge');
         }

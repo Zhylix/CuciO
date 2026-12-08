@@ -10,7 +10,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Throwable;
 
@@ -61,14 +64,23 @@ class SyncStatusController extends Controller
                 ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
+        $lock = Cache::lock('sheets:manual-sync', 120);
+        if (! $lock->get()) {
+            return back()->with('error', __('app.sync_in_progress'));
+        }
+
         try {
             $syncService->rebuildAll(SyncSheetsSummaryJob::class);
 
             return back()->with('success', __('app.rebuild_completed'));
         } catch (Throwable $e) {
+            Log::error('Google Sheets syncNow failed.', ['exception' => $e]);
+
             return back()
-                ->with('error', __('app.sync_failed_toast', ['tab' => 'Summary', 'error' => $e->getMessage()]))
-                ->withErrors(['sheets' => $e->getMessage()]);
+                ->with('error', __('app.sync_failed_toast', ['tab' => 'Summary', 'error' => 'Internal sync error. Check server logs.']))
+                ->withErrors(['sheets' => 'Google Sheets sync failed.']);
+        } finally {
+            $lock->release();
         }
     }
 
@@ -95,20 +107,44 @@ class SyncStatusController extends Controller
                 ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
+        $lock = Cache::lock('sheets:manual-sync', 120);
+        if (! $lock->get()) {
+            return back()->with('error', __('app.sync_in_progress'));
+        }
+
         try {
             $syncService->rebuildAll(RebuildSheetsJob::class);
 
             return back()->with('success', __('app.rebuild_completed'));
         } catch (Throwable $e) {
+            Log::error('Google Sheets rebuild failed.', ['exception' => $e]);
+
             return back()
-                ->with('error', __('app.sync_failed_toast', ['tab' => 'All', 'error' => $e->getMessage()]))
-                ->withErrors(['sheets' => $e->getMessage()]);
+                ->with('error', __('app.sync_failed_toast', ['tab' => 'All', 'error' => 'Internal sync error. Check server logs.']))
+                ->withErrors(['sheets' => 'Google Sheets rebuild failed.']);
+        } finally {
+            $lock->release();
         }
     }
 
     public function retryFailed(Request $request, string $uuid): RedirectResponse
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
+
+        if (! Str::isUuid($uuid)) {
+            abort(404);
+        }
+
+        $failedJob = DB::table('failed_jobs')->where('uuid', $uuid)->first();
+        if (! $failedJob) {
+            abort(404);
+        }
+
+        $payload = json_decode((string) $failedJob->payload, true);
+        $displayName = (string) ($payload['displayName'] ?? '');
+        if (! str_starts_with($displayName, 'App\\Jobs\\Sheets\\')) {
+            abort(403);
+        }
 
         Artisan::call('queue:retry', ['id' => [$uuid]]);
 
@@ -148,7 +184,11 @@ class SyncStatusController extends Controller
             $missing[] = 'GOOGLE_SHEETS_SPREADSHEET_ID';
         }
 
-        $credentialsPath = (string) config('sheets.service_account_json_path', '');
+        $rawPath = (string) config('sheets.service_account_json_path', '');
+        $credentialsPath = $rawPath !== '' && ! str_starts_with($rawPath, DIRECTORY_SEPARATOR)
+            ? base_path($rawPath)
+            : $rawPath;
+
         if ($credentialsPath === '' || ! is_file($credentialsPath)) {
             $missing[] = 'GOOGLE_SERVICE_ACCOUNT_JSON_PATH';
         }

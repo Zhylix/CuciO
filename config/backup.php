@@ -38,7 +38,12 @@ return [
                 'exclude' => [
                     base_path('vendor'),
                     base_path('node_modules'),
+                    base_path('.git'),
+                    base_path('.env'),
+                    base_path('.env.backup'),
+                    base_path('.env.production'),
                     storage_path('framework'),
+                    storage_path('app/google'),
                 ],
 
                 /*
@@ -236,7 +241,7 @@ return [
         'notifiable' => Notifiable::class,
 
         'mail' => [
-            'to' => 'your@example.com',
+            'to' => env('BACKUP_NOTIFICATION_EMAIL', env('MAIL_FROM_ADDRESS')),
 
             'from' => [
                 'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),

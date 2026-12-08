@@ -24,7 +24,8 @@ class SyncStockMovementsSheetJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $syncService->syncStockMovements(self::class);
+        $syncService->syncInventoryPurchases(self::class);
+        $syncService->syncInventoryUsage(self::class);
         $syncService->syncStockBalance(self::class);
     }
 }

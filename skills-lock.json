@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "find-bugs": {
+      "commit": "a582c51ee29d0f35e6ac321340796f77d43da733",
+      "computedHash": "bc847a0fed89a1855a12ad20fc5046f455fadd9951d2ac6ec440e053db71ba52",
+      "skillPath": "skills/find-bugs/SKILL.md",
+      "source": "getsentry/skills",
+      "sourceType": "github"
+    },
+    "laravel-owasp-security": {
+      "commit": "ae1c999dcd7415d03ca42e49b068c2353ff4dc57",
+      "computedHash": "842a73b7cc5bbfdebb57a4dbd1b03340d5ccfc8b697bf21abbc88ce9c49f40fb",
+      "skillPath": "skills/laravel-owasp-security/SKILL.md",
+      "source": "AsyrafHussin/agent-skills",
+      "sourceType": "github"
+    },
+    "security-and-hardening": {
+      "commit": "57d90c8b288b6d87787e6451f24af6e095ef4488",
+      "computedHash": "208e6266166f4a97792a391487f8df528c6a02ad70a0a86ada699836b2a70730",
+      "skillPath": "skills/security-and-hardening/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
+    "security-review": {
+      "commit": "a582c51ee29d0f35e6ac321340796f77d43da733",
+      "computedHash": "4af8c6b37142b46cbbca40d5f5e6c505699b8785486a7306faf1b79dcce7ff47",
+      "skillPath": "skills/security-review/SKILL.md",
+      "source": "getsentry/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

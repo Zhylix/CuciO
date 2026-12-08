@@ -23,20 +23,26 @@ class TwoFactorService
 
     public function verifyCode(string $secret, string $code, int $window = 1): bool
     {
+        return $this->matchTimeSlice($secret, $code, $window) !== null;
+    }
+
+    public function matchTimeSlice(string $secret, string $code, int $window = 1): ?int
+    {
         $normalizedCode = preg_replace('/\s+/', '', $code) ?? '';
         if (! preg_match('/^\d{6}$/', $normalizedCode)) {
-            return false;
+            return null;
         }
 
         $timeSlice = (int) floor(time() / 30);
 
         for ($offset = -$window; $offset <= $window; $offset++) {
-            if (hash_equals($this->getCode($secret, $timeSlice + $offset), $normalizedCode)) {
-                return true;
+            $candidateSlice = $timeSlice + $offset;
+            if (hash_equals($this->getCode($secret, $candidateSlice), $normalizedCode)) {
+                return $candidateSlice;
             }
         }
 
-        return false;
+        return null;
     }
 
     public function getCode(string $secret, ?int $timeSlice = null): string

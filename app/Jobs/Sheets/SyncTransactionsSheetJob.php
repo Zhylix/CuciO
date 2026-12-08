@@ -24,6 +24,7 @@ class SyncTransactionsSheetJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $syncService->syncTransactions(self::class);
+        $syncService->syncIncome(self::class);
+        $syncService->syncIncomeDetail(self::class);
     }
 }

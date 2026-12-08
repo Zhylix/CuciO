@@ -205,9 +205,13 @@ class GoogleSheetsClient implements SheetsClientInterface
             return $this->accessTokenCache;
         }
 
-        $path = (string) (config('services.google_sheets.service_account_json_path') ?: config('sheets.service_account_json_path'));
+        $rawPath = (string) (config('services.google_sheets.service_account_json_path') ?: config('sheets.service_account_json_path'));
+        $path = $rawPath !== '' && ! str_starts_with($rawPath, DIRECTORY_SEPARATOR)
+            ? base_path($rawPath)
+            : $rawPath;
+
         if ($path === '' || ! is_file($path)) {
-            throw new RuntimeException("Google Service Account JSON not found at: {$path}");
+            throw new RuntimeException('Google Service Account credentials file not found.');
         }
 
         $cacheKey = 'google_sheets_oauth_token_'.md5($path);

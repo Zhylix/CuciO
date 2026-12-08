@@ -72,7 +72,10 @@ class SecurityAndFinalizationTest extends TestCase
 
         $this->actingAs($owner)
             ->withSession(['two_factor_pending_secret' => $secret])
-            ->post(route('two-factor.enable'), ['code' => $validCode])
+            ->post(route('two-factor.enable'), [
+                'current_password' => 'owner-secret',
+                'code' => $validCode,
+            ])
             ->assertRedirect();
 
         $this->assertTrue($owner->fresh()->hasTwoFactorEnabled());

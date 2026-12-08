@@ -5,26 +5,28 @@
 @section('content')
 <div class="space-y-6">
     <!-- Period Metrics: Today, Week, Month -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        @foreach([
-            ['label_rev' => __('app.today_revenue'), 'label_exp' => __('app.today_expenses'), 'label_prof' => __('app.today_profit'), 'data' => $stats['today'], 'accent' => 'brand'],
-            ['label_rev' => __('app.week_revenue'), 'label_exp' => __('app.week_expenses'), 'label_prof' => __('app.week_profit'), 'data' => $stats['week'], 'accent' => 'indigo'],
-            ['label_rev' => __('app.month_revenue'), 'label_exp' => __('app.month_expenses'), 'label_prof' => __('app.month_profit'), 'data' => $stats['month'], 'accent' => 'emerald'],
-        ] as $card)
-            <x-stat-card
-                :label="$card['label_rev']"
-                :value="\App\Support\Currency::idr($card['data']['revenue'])"
-                icon="banknotes"
-                :accent="$card['accent']">
-                <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                    <span class="text-rose-600 font-medium">{{ $card['label_exp'] }}: {{ \App\Support\Currency::idr($card['data']['expenses']) }}</span>
-                    <x-badge :variant="$card['data']['profit'] >= 0 ? 'success' : 'danger'" size="sm">
-                        {{ $card['label_prof'] }}: {{ \App\Support\Currency::idr($card['data']['profit']) }}
-                    </x-badge>
-                </div>
-            </x-stat-card>
-        @endforeach
-    </div>
+    @can('reports.view')
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            @foreach([
+                ['label_rev' => __('app.today_revenue'), 'label_exp' => __('app.today_expenses'), 'label_prof' => __('app.today_profit'), 'data' => $stats['today'], 'accent' => 'brand'],
+                ['label_rev' => __('app.week_revenue'), 'label_exp' => __('app.week_expenses'), 'label_prof' => __('app.week_profit'), 'data' => $stats['week'], 'accent' => 'indigo'],
+                ['label_rev' => __('app.month_revenue'), 'label_exp' => __('app.month_expenses'), 'label_prof' => __('app.month_profit'), 'data' => $stats['month'], 'accent' => 'emerald'],
+            ] as $card)
+                <x-stat-card
+                    :label="$card['label_rev']"
+                    :value="\App\Support\Currency::idr($card['data']['revenue'])"
+                    icon="banknotes"
+                    :accent="$card['accent']">
+                    <div class="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                        <span class="text-rose-600 font-medium">{{ $card['label_exp'] }}: {{ \App\Support\Currency::idr($card['data']['expenses']) }}</span>
+                        <x-badge :variant="$card['data']['profit'] >= 0 ? 'success' : 'danger'" size="sm">
+                            {{ $card['label_prof'] }}: {{ \App\Support\Currency::idr($card['data']['profit']) }}
+                        </x-badge>
+                    </div>
+                </x-stat-card>
+            @endforeach
+        </div>
+    @endcan
 
     <!-- Sales comparison vs previous period -->
     @can('reports.view')
@@ -49,79 +51,81 @@
     @endcan
 
     <!-- Unpaid Completed Receivables Alert -->
-    @if(($unpaidCompletedCount ?? 0) > 0)
-        <x-alert variant="warning" :title="__('app.unpaid_completed_title')">
-            {{ __('app.unpaid_completed_count', ['count' => $unpaidCompletedCount]) }} ·
-            <span class="font-bold tabular-nums">{{ \App\Support\Currency::idr($unpaidCompletedAmount) }}</span>
-            — {{ __('app.unpaid_completed_hint') }}
+    @can('transactions.view')
+        @if(($unpaidCompletedCount ?? 0) > 0)
+            <x-alert variant="warning" :title="__('app.unpaid_completed_title')">
+                {{ __('app.unpaid_completed_count', ['count' => $unpaidCompletedCount]) }} ·
+                <span class="font-bold tabular-nums">{{ \App\Support\Currency::idr($unpaidCompletedAmount) }}</span>
+                — {{ __('app.unpaid_completed_hint') }}
 
-            @can('transactions.view')
                 <x-slot:actions>
                     <x-button :href="route('transactions.index', ['wash_status' => 'completed', 'payment_status' => 'unpaid'])" variant="warning" size="sm">
                         {{ __('app.view_all') }}
                     </x-button>
                 </x-slot:actions>
-            @endcan
-        </x-alert>
-    @endif
+            </x-alert>
+        @endif
+    @endcan
 
     <!-- 30-Day Chart & Top Services -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <x-card :title="__('app.chart_30_days')" class="lg:col-span-2">
-            <div class="h-64">
-                <canvas id="carwash30DayChart"></canvas>
-            </div>
-        </x-card>
+    @can('reports.view')
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <x-card :title="__('app.chart_30_days')" class="lg:col-span-2">
+                <div class="h-64">
+                    <canvas id="carwash30DayChart"></canvas>
+                </div>
+            </x-card>
 
-        <x-card :title="__('app.top_services')">
-            @if($stats['top_services']->isEmpty())
-                <x-empty-state icon="sparkles" :title="__('app.no_data')" />
-            @else
-                <ul class="divide-y divide-slate-100 text-sm">
-                    @foreach($stats['top_services'] as $svc)
-                        <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
-                            <div class="min-w-0">
-                                <div class="font-medium text-slate-800 truncate">{{ $svc->service_name }}</div>
-                                <div class="text-xs text-slate-500 tabular-nums">{{ $svc->qty_sold }}x</div>
-                            </div>
-                            <span class="font-semibold text-brand-700 tabular-nums shrink-0">{{ \App\Support\Currency::idr($svc->revenue) }}</span>
-                        </li>
-                    @endforeach
-                </ul>
-            @endif
-        </x-card>
-    </div>
+            <x-card :title="__('app.top_services')">
+                @if($stats['top_services']->isEmpty())
+                    <x-empty-state icon="sparkles" :title="__('app.no_data')" />
+                @else
+                    <ul class="divide-y divide-slate-100 text-sm">
+                        @foreach($stats['top_services'] as $svc)
+                            <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <div class="font-medium text-slate-800 truncate">{{ $svc->service_name }}</div>
+                                    <div class="text-xs text-slate-500 tabular-nums">{{ $svc->qty_sold }}x</div>
+                                </div>
+                                <span class="font-semibold text-brand-700 tabular-nums shrink-0">{{ \App\Support\Currency::idr($svc->revenue) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </x-card>
+        </div>
+    @endcan
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Low Stock Alerts -->
-        <x-card :title="__('app.low_stock_alerts')">
-            @can('inventory.view')
+        @can('inventory.view')
+            <x-card :title="__('app.low_stock_alerts')">
                 <x-slot:actions>
                     <a href="{{ route('inventory-items.index') }}" class="min-h-[44px] lg:min-h-0 inline-flex items-center px-2 lg:px-0 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline">{{ __('app.view_all') }}</a>
                 </x-slot:actions>
-            @endcan
 
-            @if($lowStockItems->isEmpty())
-                <x-empty-state icon="cube" :title="__('app.no_data')" />
-            @else
-                <ul class="divide-y divide-slate-100 text-sm">
-                    @foreach($lowStockItems as $item)
-                        <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <x-image-thumb :src="$item->image_url" :alt="$item->name" size="h-9 w-9" />
-                                <div class="min-w-0">
-                                    <div class="font-medium text-slate-800 truncate">{{ $item->name }}</div>
-                                    <div class="text-xs text-slate-500 font-mono">{{ $item->sku }}</div>
+                @if($lowStockItems->isEmpty())
+                    <x-empty-state icon="cube" :title="__('app.no_data')" />
+                @else
+                    <ul class="divide-y divide-slate-100 text-sm">
+                        @foreach($lowStockItems as $item)
+                            <li class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <x-image-thumb :src="$item->image_url" :alt="$item->name" size="h-9 w-9" />
+                                    <div class="min-w-0">
+                                        <div class="font-medium text-slate-800 truncate">{{ $item->name }}</div>
+                                        <div class="text-xs text-slate-500 font-mono">{{ $item->sku }}</div>
+                                    </div>
                                 </div>
-                            </div>
-                            <x-badge variant="danger" dot class="tabular-nums shrink-0">
-                                {{ $item->current_stock }} / {{ $item->min_stock }} {{ $item->unit }}
-                            </x-badge>
-                        </li>
-                    @endforeach
-                </ul>
-            @endif
-        </x-card>
+                                <x-badge variant="danger" dot class="tabular-nums shrink-0">
+                                    {{ $item->current_stock }} / {{ $item->min_stock }} {{ $item->unit }}
+                                </x-badge>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </x-card>
+        @endcan
 
         <!-- Pending Price Requests -->
         @can('services.manage')
@@ -153,6 +157,7 @@
     </div>
 </div>
 
+@can('reports.view')
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const ctx = document.getElementById('carwash30DayChart');
@@ -259,4 +264,5 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 </script>
+@endcan
 @endsection

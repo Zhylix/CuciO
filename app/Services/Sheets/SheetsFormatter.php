@@ -107,12 +107,12 @@ class SheetsFormatter
 
     public function formatIncome(Transaction $tx): array
     {
-        return [
+        return $this->sanitizeRow([
             $tx->transaction_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i'),
             $tx->vehicleType?->name ?? '-',
             strtoupper((string) $tx->payment_method),
             (int) $tx->total_amount,
-        ];
+        ]);
     }
 
     public function formatIncomeDetail(Transaction $tx): array
@@ -121,7 +121,7 @@ class SheetsFormatter
             ->map(fn ($item) => "{$item->service_name} x{$item->quantity}")
             ->implode(', ');
 
-        return [
+        return $this->sanitizeRow([
             $tx->invoice_number,
             $tx->transaction_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
             $tx->customer?->name ?? $tx->customer_name ?? 'Walk-in Customer',
@@ -137,7 +137,7 @@ class SheetsFormatter
             (int) $tx->discount_amount,
             (int) $tx->total_amount,
             (int) $tx->washer_commission,
-        ];
+        ]);
     }
 
     public function formatExpense(Expense $expense): array
@@ -152,7 +152,7 @@ class SheetsFormatter
             'other' => 'Other',
         ];
 
-        return [
+        return $this->sanitizeRow([
             $expense->id,
             $expense->expense_date?->format('Y-m-d'),
             $expense->expenseCategory?->name ?? ($categories[$expense->category] ?? ucfirst($expense->category)),
@@ -161,12 +161,12 @@ class SheetsFormatter
             strtoupper($expense->payment_method),
             $expense->paid_by ?? $expense->user?->name ?? '-',
             $expense->notes ?? '',
-        ];
+        ]);
     }
 
     public function formatInventoryPurchase(InventoryPurchase $purchase): array
     {
-        return [
+        return $this->sanitizeRow([
             $purchase->id,
             $purchase->purchase_date?->format('Y-m-d'),
             $purchase->inventoryItem?->sku ?? '-',
@@ -178,12 +178,12 @@ class SheetsFormatter
             $purchase->supplier?->name ?? '-',
             $purchase->user?->name ?? '-',
             $purchase->notes ?? '',
-        ];
+        ]);
     }
 
     public function formatInventoryUsage(InventoryUsage $usage): array
     {
-        return [
+        return $this->sanitizeRow([
             $usage->id,
             $usage->usage_date?->format('Y-m-d'),
             $usage->inventoryItem?->sku ?? '-',
@@ -192,7 +192,7 @@ class SheetsFormatter
             $usage->inventoryItem?->unit ?? '-',
             $usage->user?->name ?? '-',
             $usage->notes ?? '',
-        ];
+        ]);
     }
 
     public function formatStockBalance(InventoryItem $item): array
@@ -200,7 +200,7 @@ class SheetsFormatter
         $status = $item->isLowStock() ? 'Low Stock' : 'In Stock';
         $stockValue = (int) round((float) $item->current_stock * (int) $item->unit_cost);
 
-        return [
+        return $this->sanitizeRow([
             $item->sku,
             $item->name,
             $item->unit,
@@ -210,7 +210,22 @@ class SheetsFormatter
             (int) $item->unit_cost,
             $stockValue,
             $item->supplier?->name ?? '-',
-        ];
+        ]);
+    }
+
+    private function sanitizeRow(array $row): array
+    {
+        return array_map(function (mixed $value): mixed {
+            if (! is_string($value) || $value === '' || $value === '-') {
+                return $value;
+            }
+
+            if (preg_match('/^[=+\-@\t\r]/', $value) === 1 && ! is_numeric($value)) {
+                return "'" . $value;
+            }
+
+            return $value;
+        }, $row);
     }
 
     public function formatMonthlyRows(Collection $rows): array

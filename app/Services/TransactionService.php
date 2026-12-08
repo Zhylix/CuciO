@@ -255,36 +255,36 @@ class TransactionService
             ]);
         }
 
-        $currentOrder = self::WASH_STATUS_ORDER[$transaction->wash_status] ?? 0;
-        $nextOrder = self::WASH_STATUS_ORDER[$status];
-        $isBackwardTransition = $nextOrder < $currentOrder;
-
-        if ($isBackwardTransition) {
-            if (! $actor || ! $actor->hasAnyRole(['owner', 'manager'])) {
-                throw new AuthorizationException('Hanya Manager atau Owner yang dapat memundurkan status cuci.');
-            }
-
-            if ($reason === null || mb_strlen($reason) < 5) {
-                throw ValidationException::withMessages([
-                    'reason' => 'Alasan pengembalian status cuci wajib diisi minimal 5 karakter.',
-                ]);
-            }
-        }
-
-        $isTransitionToCompletedUnpaid = $status === 'completed' && $transaction->payment_status !== 'paid';
-
-        if ($isTransitionToCompletedUnpaid) {
-            $this->authorizeAndValidateUnpaidCompletion(
-                actor: $actor,
-                transaction: $transaction,
-                allowUnpaidCompletion: $allowUnpaidCompletion,
-                reason: $reason
-            );
-        }
-
-        return DB::transaction(function () use ($transaction, $status, $actor, $isBackwardTransition, $isTransitionToCompletedUnpaid, $allowUnpaidCompletion, $reason): Transaction {
+        return DB::transaction(function () use ($transaction, $status, $actor, $allowUnpaidCompletion, $reason): Transaction {
             $lockedTx = Transaction::lockForUpdate()->findOrFail($transaction->id);
             $previousStatus = $lockedTx->wash_status;
+
+            $currentOrder = self::WASH_STATUS_ORDER[$previousStatus] ?? 0;
+            $nextOrder = self::WASH_STATUS_ORDER[$status];
+            $isBackwardTransition = $nextOrder < $currentOrder;
+
+            if ($isBackwardTransition) {
+                if (! $actor || ! $actor->hasAnyRole(['owner', 'manager'])) {
+                    throw new AuthorizationException('Hanya Manager atau Owner yang dapat memundurkan status cuci.');
+                }
+
+                if ($reason === null || mb_strlen($reason) < 5) {
+                    throw ValidationException::withMessages([
+                        'reason' => 'Alasan pengembalian status cuci wajib diisi minimal 5 karakter.',
+                    ]);
+                }
+            }
+
+            $isTransitionToCompletedUnpaid = $status === 'completed' && $lockedTx->payment_status !== 'paid';
+
+            if ($isTransitionToCompletedUnpaid) {
+                $this->authorizeAndValidateUnpaidCompletion(
+                    actor: $actor,
+                    transaction: $lockedTx,
+                    allowUnpaidCompletion: $allowUnpaidCompletion,
+                    reason: $reason
+                );
+            }
 
             $payload = ['wash_status' => $status];
 
@@ -395,8 +395,14 @@ class TransactionService
                 return;
             }
 
-            if ($lockedTx->payment_status === 'paid' && $actor && ! $actor->hasAnyRole(['owner', 'manager'])) {
-                throw new AuthorizationException('Hanya Manager atau Owner yang dapat membatalkan transaksi yang sudah dibayar.');
+            if ($actor && ! $actor->hasAnyRole(['owner', 'manager'])) {
+                if ($lockedTx->payment_status === 'paid') {
+                    throw new AuthorizationException('Hanya Manager atau Owner yang dapat membatalkan transaksi yang sudah dibayar.');
+                }
+
+                if ($lockedTx->wash_status === 'completed') {
+                    throw new AuthorizationException('Hanya Manager atau Owner yang dapat membatalkan transaksi yang sudah selesai.');
+                }
             }
 
             if ($lockedTx->stock_deducted) {

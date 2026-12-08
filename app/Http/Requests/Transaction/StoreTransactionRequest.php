@@ -31,8 +31,13 @@ class StoreTransactionRequest extends FormRequest
 
     public function rules(): array
     {
+        $displayTz = (string) config('app.display_timezone', 'Asia/Jakarta');
+        $isElevated = $this->user()?->hasAnyRole(['owner', 'manager']) ?? false;
+        $minDate = now($displayTz)->subDays($isElevated ? 365 : 30)->toDateString();
+        $maxDate = now($displayTz)->endOfDay()->toDateTimeString();
+
         return [
-            'transaction_at' => ['nullable', 'date'],
+            'transaction_at' => ['nullable', 'date', 'after_or_equal:' . $minDate, 'before_or_equal:' . $maxDate],
             'customer_id' => ['nullable', 'exists:customers,id'],
             'customer_name' => ['nullable', 'string', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
@@ -45,7 +50,7 @@ class StoreTransactionRequest extends FormRequest
             'payment_method' => ['required', 'string', Rule::in(['cash', 'qris', 'transfer', 'debit'])],
             'allow_unpaid_completion' => ['nullable', 'boolean'],
             'reason' => ['nullable', 'string', 'max:500'],
-            'discount_amount' => ['nullable', 'integer', 'min:0'],
+            'discount_amount' => ['nullable', 'integer', 'min:0', 'max:100000000'],
             'discount_reason' => [
                 Rule::requiredIf(fn () => (int) $this->input('discount_amount', 0) > 0),
                 'nullable',
@@ -54,7 +59,7 @@ class StoreTransactionRequest extends FormRequest
                 'max:500',
             ],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['nullable', 'array'],
+            'items' => ['nullable', 'array', 'max:100'],
             'items.*.service_id' => ['required', Rule::exists('services', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.washer_id' => ['nullable', Rule::exists('washers', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:50'],

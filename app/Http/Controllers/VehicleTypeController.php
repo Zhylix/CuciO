@@ -19,9 +19,10 @@ class VehicleTypeController extends Controller
         return view('vehicle-types.index', compact('vehicleTypes'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, \App\Services\ServiceCatalogService $catalogService): RedirectResponse
     {
-        abort_unless(auth()->user()?->hasAnyRole(['owner', 'manager']), 403);
+        $user = $request->user();
+        abort_unless($user?->hasAnyRole(['owner', 'manager']), 403);
 
         $this->normalizePrice($request);
 
@@ -29,21 +30,39 @@ class VehicleTypeController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'code' => ['required', 'string', 'max:30', 'unique:vehicle_types,code'],
             'description' => ['nullable', 'string', 'max:500'],
-            'price' => ['nullable', 'integer', 'min:0'],
+            'price' => ['nullable', 'integer', 'min:0', 'max:100000000'],
         ]);
 
         $price = (int) ($data['price'] ?? 0);
         unset($data['price']);
         $data['code'] = strtoupper($data['code']);
         $vehicleType = VehicleType::create($data);
-        $vehicleType->syncBasePrice($price);
+
+        if ($user->isOwner()) {
+            $vehicleType->syncBasePrice($price);
+
+            return back()->with('success', __('app.saved_successfully'));
+        }
+
+        $vehicleType->syncBasePrice(0);
+        if ($price > 0 && $vehicleType->basePriceService) {
+            $catalogService->submitPriceRequest(
+                $vehicleType->basePriceService,
+                $price,
+                $user,
+                'Pengajuan harga dasar tipe kendaraan baru'
+            );
+
+            return back()->with('success', __('app.price_request_submitted'));
+        }
 
         return back()->with('success', __('app.saved_successfully'));
     }
 
-    public function update(Request $request, VehicleType $vehicleType): RedirectResponse
+    public function update(Request $request, VehicleType $vehicleType, \App\Services\ServiceCatalogService $catalogService): RedirectResponse
     {
-        abort_unless(auth()->user()?->hasAnyRole(['owner', 'manager']), 403);
+        $user = $request->user();
+        abort_unless($user?->hasAnyRole(['owner', 'manager']), 403);
 
         $this->normalizePrice($request);
 
@@ -51,16 +70,39 @@ class VehicleTypeController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'code' => ['required', 'string', 'max:30', Rule::unique('vehicle_types', 'code')->ignore($vehicleType->id)],
             'description' => ['nullable', 'string', 'max:500'],
-            'price' => ['nullable', 'integer', 'min:0'],
+            'price' => ['nullable', 'integer', 'min:0', 'max:100000000'],
             'is_active' => ['nullable', 'boolean'],
         ]);
 
-        $price = (int) ($data['price'] ?? 0);
+        $currentPrice = $vehicleType->price;
+        $price = (int) ($data['price'] ?? $currentPrice);
         unset($data['price']);
         $data['code'] = strtoupper($data['code']);
         $data['is_active'] = $request->boolean('is_active', true);
         $vehicleType->update($data);
-        $vehicleType->syncBasePrice($price);
+
+        if ($user->isOwner()) {
+            $vehicleType->syncBasePrice($price);
+
+            return back()->with('success', __('app.updated_successfully'));
+        }
+
+        if ($price !== $currentPrice) {
+            if (! $vehicleType->basePriceService) {
+                $vehicleType->syncBasePrice($currentPrice);
+            }
+
+            if ($vehicleType->basePriceService) {
+                $catalogService->submitPriceRequest(
+                    $vehicleType->basePriceService,
+                    $price,
+                    $user,
+                    'Pengajuan perubahan harga dasar tipe kendaraan'
+                );
+
+                return back()->with('success', __('app.price_request_submitted'));
+            }
+        }
 
         return back()->with('success', __('app.updated_successfully'));
     }

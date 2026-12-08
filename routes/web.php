@@ -98,9 +98,15 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
     Route::get('/sync-status', [SyncStatusController::class, 'index'])->name('sync-status.index');
     Route::get('/sync-status/latest', [SyncStatusController::class, 'latest'])->name('sync-status.latest');
-    Route::post('/sync-status/sync-now', [SyncStatusController::class, 'syncNow'])->name('sync-status.sync-now');
-    Route::post('/sync-status/rebuild', [SyncStatusController::class, 'rebuild'])->name('sync-status.rebuild');
-    Route::post('/sync-status/retry/{uuid}', [SyncStatusController::class, 'retryFailed'])->name('sync-status.retry');
+    Route::post('/sync-status/sync-now', [SyncStatusController::class, 'syncNow'])
+        ->middleware('throttle:6,1')
+        ->name('sync-status.sync-now');
+    Route::post('/sync-status/rebuild', [SyncStatusController::class, 'rebuild'])
+        ->middleware('throttle:6,1')
+        ->name('sync-status.rebuild');
+    Route::post('/sync-status/retry/{uuid}', [SyncStatusController::class, 'retryFailed'])
+        ->whereUuid('uuid')
+        ->name('sync-status.retry');
 
     Route::get('/settings/business', [BusinessSettingController::class, 'edit'])->name('business-settings.edit');
     Route::put('/settings/business', [BusinessSettingController::class, 'update'])->name('business-settings.update');

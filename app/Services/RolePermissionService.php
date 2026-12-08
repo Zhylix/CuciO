@@ -65,7 +65,6 @@ class RolePermissionService
             'expenses.view',
             'expenses.manage',
             'reports.view',
-            'activity_logs.view',
             'sheets.manage',
         ],
         'cashier' => [

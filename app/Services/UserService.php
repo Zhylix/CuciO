@@ -43,13 +43,27 @@ class UserService
             throw new AuthorizationException(__('app.unauthorized'));
         }
 
-        return DB::transaction(function () use ($target, $data): User {
+        $nextIsActive = (bool) ($data['is_active'] ?? $target->is_active);
+        $nextRole = ! empty($data['role']) ? (string) $data['role'] : null;
+
+        if ($target->id === $actor->id) {
+            if (! $nextIsActive || ($target->isOwner() && $nextRole !== null && $nextRole !== 'owner')) {
+                throw new AuthorizationException(__('app.unauthorized'));
+            }
+        }
+
+        $isRemovingOwnerPrivileges = $target->isOwner() && (! $nextIsActive || ($nextRole !== null && $nextRole !== 'owner'));
+        if ($isRemovingOwnerPrivileges && ! $this->hasAnotherActiveOwner($target)) {
+            throw new AuthorizationException(__('app.unauthorized'));
+        }
+
+        return DB::transaction(function () use ($target, $data, $nextIsActive): User {
             $payload = [
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'locale' => $data['locale'] ?? $target->locale,
                 'phone' => $data['phone'] ?? null,
-                'is_active' => (bool) ($data['is_active'] ?? $target->is_active),
+                'is_active' => $nextIsActive,
             ];
 
             if (! empty($data['password'])) {
@@ -76,6 +90,18 @@ class UserService
             throw new AuthorizationException(__('app.unauthorized'));
         }
 
+        if ($target->isOwner() && ! $this->hasAnotherActiveOwner($target)) {
+            throw new AuthorizationException(__('app.unauthorized'));
+        }
+
         $target->delete();
+    }
+
+    private function hasAnotherActiveOwner(User $excluded): bool
+    {
+        return User::role('owner')
+            ->where('is_active', true)
+            ->where('id', '!=', $excluded->id)
+            ->exists();
     }
 }

@@ -10,8 +10,12 @@
                 <x-alert variant="success">
                     {{ __('auth.two_factor_enabled_status') }} <strong>{{ __('auth.two_factor_enabled_badge') }}</strong>.
                 </x-alert>
-                <form action="{{ route('two-factor.disable') }}" method="POST">
+                <form action="{{ route('two-factor.disable') }}" method="POST" class="space-y-4">
                     @csrf
+                    <x-input type="password" name="current_password" :label="__('app.current_password')" required autocomplete="current-password" />
+                    <x-input name="code" :label="__('auth.two_factor_step_confirm')"
+                             maxlength="6" required placeholder="123456"
+                             class="font-mono tracking-widest" />
                     <x-button type="submit" variant="danger">{{ __('auth.two_factor_disable') }}</x-button>
                 </form>
             @else
@@ -32,6 +36,7 @@
 
                 <form action="{{ route('two-factor.enable') }}" method="POST" class="space-y-4">
                     @csrf
+                    <x-input type="password" name="current_password" :label="__('app.current_password')" required autocomplete="current-password" />
                     <x-input name="code" :label="__('auth.two_factor_step_confirm')"
                              maxlength="6" required placeholder="123456"
                              class="font-mono tracking-widest" />
