@@ -97,7 +97,7 @@ class SheetsSyncService
                 $this->syncExpenseSummary($jobName);
             }
 
-            if ($model instanceof Transaction && $action === 'upsert') {
+            if ($model instanceof Transaction && $action === 'upsert' && $model->payment_status === 'paid') {
                 $this->syncSalesTabs($jobName);
             }
 

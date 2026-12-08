@@ -3,6 +3,7 @@
 namespace App\Services\Sheets;
 
 use Google\Auth\Credentials\ServiceAccountCredentials;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -14,6 +15,8 @@ class GoogleSheetsClient implements SheetsClientInterface
 
     /** @var array<string, int>|null */
     private ?array $sheetIdsCache = null;
+
+    private ?string $accessTokenCache = null;
 
     public function isEnabled(): bool
     {
@@ -76,6 +79,7 @@ class GoogleSheetsClient implements SheetsClientInterface
         }
 
         $this->sheetIdsCache = null;
+        Cache::forget($this->sheetIdsCacheKey());
     }
 
     public function replaceTab(string $tabName, array $rows): void
@@ -197,19 +201,29 @@ class GoogleSheetsClient implements SheetsClientInterface
 
     private function accessToken(): string
     {
+        if ($this->accessTokenCache !== null) {
+            return $this->accessTokenCache;
+        }
+
         $path = (string) (config('services.google_sheets.service_account_json_path') ?: config('sheets.service_account_json_path'));
         if ($path === '' || ! is_file($path)) {
             throw new RuntimeException("Google Service Account JSON not found at: {$path}");
         }
 
-        $credentials = new ServiceAccountCredentials([self::SCOPE], $path);
-        $tokenData = $credentials->fetchAuthToken();
+        $cacheKey = 'google_sheets_oauth_token_'.md5($path);
 
-        if (empty($tokenData['access_token'])) {
-            throw new RuntimeException('Unable to fetch Google OAuth access token.');
-        }
+        $token = Cache::remember($cacheKey, now()->addMinutes(50), function () use ($path): string {
+            $credentials = new ServiceAccountCredentials([self::SCOPE], $path);
+            $tokenData = $credentials->fetchAuthToken();
 
-        return $tokenData['access_token'];
+            if (empty($tokenData['access_token'])) {
+                throw new RuntimeException('Unable to fetch Google OAuth access token.');
+            }
+
+            return (string) $tokenData['access_token'];
+        });
+
+        return $this->accessTokenCache = $token;
     }
 
     /**
@@ -397,6 +411,13 @@ class GoogleSheetsClient implements SheetsClientInterface
 
     private function resolveSheetId(string $tabName): ?int
     {
+        if ($this->sheetIdsCache === null) {
+            $cached = Cache::get($this->sheetIdsCacheKey());
+            if (is_array($cached)) {
+                $this->sheetIdsCache = $cached;
+            }
+        }
+
         if ($this->sheetIdsCache === null || ! array_key_exists($tabName, $this->sheetIdsCache)) {
             $response = Http::withToken($this->accessToken())
                 ->timeout(20)
@@ -418,8 +439,14 @@ class GoogleSheetsClient implements SheetsClientInterface
             }
 
             $this->sheetIdsCache = $map;
+            Cache::put($this->sheetIdsCacheKey(), $map, now()->addMinutes(10));
         }
 
         return $this->sheetIdsCache[$tabName] ?? null;
+    }
+
+    private function sheetIdsCacheKey(): string
+    {
+        return 'google_sheets_tab_ids_'.md5($this->spreadsheetId());
     }
 }

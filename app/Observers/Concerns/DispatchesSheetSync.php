@@ -16,7 +16,11 @@ trait DispatchesSheetSync
             if (config('sheets.immediate', true)) {
                 DB::afterCommit(function () use ($jobClass, $tabName): void {
                     try {
-                        $jobClass::dispatchSync();
+                        if (app()->runningInConsole()) {
+                            $jobClass::dispatchSync();
+                        } else {
+                            $jobClass::dispatchAfterResponse();
+                        }
                     } catch (Throwable $e) {
                         $this->logDispatchFailure($jobClass, $tabName, $e);
                     }
@@ -45,7 +49,11 @@ trait DispatchesSheetSync
 
                 DB::afterCommit(function () use ($jobClass, $modelClass, $modelId, $action, $tabName): void {
                     try {
-                        $jobClass::dispatchSync($modelClass, $modelId, $action);
+                        if (app()->runningInConsole()) {
+                            $jobClass::dispatchSync($modelClass, $modelId, $action);
+                        } else {
+                            $jobClass::dispatchAfterResponse($modelClass, $modelId, $action);
+                        }
                     } catch (Throwable $e) {
                         $this->logDispatchFailure($jobClass, $tabName, $e);
                     }
