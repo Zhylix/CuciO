@@ -97,12 +97,17 @@ class SheetsSyncService
                 $this->syncExpenseSummary($jobName);
             }
 
-            if ($model instanceof Transaction && $action === 'upsert' && $model->payment_status === 'paid') {
-                $this->syncSalesTabs($jobName);
+            if ($model instanceof Transaction && $action === 'upsert') {
+                $this->syncIncomeDetail($jobName);
+
+                if ($model->payment_status === 'paid') {
+                    $this->syncSalesTabs($jobName);
+                }
             }
 
             if ($model instanceof Transaction && $action === 'delete' && $model->trashed()) {
                 $this->syncIncome($jobName);
+                $this->syncIncomeDetail($jobName);
                 $this->syncMonthlySummary($jobName);
                 $this->syncSalesTabs($jobName);
             }
@@ -129,6 +134,22 @@ class SheetsSyncService
                 foreach ($chunk as $tx) {
                     $rows[] = $this->formatter->formatIncome($tx);
                     $tx->forceFill(['sheet_row_id' => $rowIndex++])->saveQuietly();
+                }
+            });
+
+        return $this->executeAndLog($jobName, $tabName, 'replace', $rows);
+    }
+
+    public function syncIncomeDetail(string $jobName = 'SyncIncomeDetailSheetJob'): int
+    {
+        $tabName = config('sheets.tabs.income_detail', 'Income Detail');
+        $rows = [$this->formatter->headersFor('income_detail')];
+
+        Transaction::with(['items', 'customer', 'vehicleType', 'washer', 'cashier'])
+            ->orderBy('transaction_at')
+            ->chunk(200, function ($chunk) use (&$rows): void {
+                foreach ($chunk as $tx) {
+                    $rows[] = $this->formatter->formatIncomeDetail($tx);
                 }
             });
 
@@ -329,6 +350,7 @@ class SheetsSyncService
     {
         $this->client->ensureTabsExist(array_values(config('sheets.tabs', [])));
         $this->syncIncome($jobName);
+        $this->syncIncomeDetail($jobName);
         $this->syncExpenses($jobName);
         $this->syncExpenseSummary($jobName);
         $this->syncInventoryPurchases($jobName);

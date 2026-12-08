@@ -18,6 +18,7 @@ return [
 
     'tabs' => [
         'income' => 'Income',
+        'income_detail' => 'Income Detail',
         'expenses' => 'Expenses',
         'expense_summary' => 'Expense Summary',
         'inventory_purchases' => 'Inventory Purchases',

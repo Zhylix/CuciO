@@ -33,6 +33,7 @@ class SheetsSyncFase5Test extends TestCase
         $formatter = app(SheetsFormatter::class);
 
         $this->assertSame('Income', config('sheets.tabs.income'));
+        $this->assertSame('Income Detail', config('sheets.tabs.income_detail'));
         $this->assertSame('Expenses', config('sheets.tabs.expenses'));
         $this->assertSame('Inventory Purchases', config('sheets.tabs.inventory_purchases'));
         $this->assertSame('Inventory Usage', config('sheets.tabs.inventory_usage'));
@@ -40,6 +41,9 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertSame('Monthly Summary', config('sheets.tabs.monthly_summary'));
 
         $this->assertSame('Waktu', $formatter->headersFor('income')[0]);
+        $this->assertCount(4, $formatter->headersFor('income'));
+        $this->assertSame('Invoice Number', $formatter->headersFor('income_detail')[0]);
+        $this->assertCount(15, $formatter->headersFor('income_detail'));
         $this->assertSame('Expense Date', $formatter->headersFor('expenses')[1]);
         $this->assertSame('Purchase Date', $formatter->headersFor('inventory_purchases')[1]);
         $this->assertSame('Usage Date', $formatter->headersFor('inventory_usage')[1]);
@@ -302,6 +306,8 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertNull($tx->fresh()->sheet_row_id);
         $this->assertArrayHasKey('Income', $replacedTabs);
         $this->assertCount(1, $replacedTabs['Income']); // Header only; deleted transaction excluded
+        $this->assertArrayHasKey('Income Detail', $replacedTabs);
+        $this->assertCount(1, $replacedTabs['Income Detail']);
         $this->assertArrayHasKey('Monthly Summary', $replacedTabs);
     }
 }

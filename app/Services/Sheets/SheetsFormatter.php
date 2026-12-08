@@ -20,6 +20,23 @@ class SheetsFormatter
                 'Tipe Pembayaran',
                 'Harga (IDR)',
             ],
+            'income_detail' => [
+                'Invoice Number',
+                'Transaction Date (Asia/Jakarta)',
+                'Customer Name',
+                'Plate Number',
+                'Vehicle Type',
+                'Services',
+                'Washer',
+                'Cashier',
+                'Wash Status',
+                'Payment Status',
+                'Payment Method',
+                'Subtotal (IDR)',
+                'Discount (IDR)',
+                'Total Amount (IDR)',
+                'Washer Commission (IDR)',
+            ],
             'expenses' => [
                 'ID',
                 'Expense Date',
@@ -95,6 +112,31 @@ class SheetsFormatter
             $tx->vehicleType?->name ?? '-',
             strtoupper((string) $tx->payment_method),
             (int) $tx->total_amount,
+        ];
+    }
+
+    public function formatIncomeDetail(Transaction $tx): array
+    {
+        $services = $tx->items
+            ->map(fn ($item) => "{$item->service_name} x{$item->quantity}")
+            ->implode(', ');
+
+        return [
+            $tx->invoice_number,
+            $tx->transaction_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            $tx->customer?->name ?? $tx->customer_name ?? 'Walk-in Customer',
+            $tx->plate_number,
+            $tx->vehicleType?->name ?? '-',
+            $services,
+            $tx->washer?->name ?? '-',
+            $tx->cashier?->name ?? '-',
+            ucfirst($tx->wash_status),
+            ucfirst($tx->payment_status),
+            strtoupper((string) $tx->payment_method),
+            (int) $tx->subtotal,
+            (int) $tx->discount_amount,
+            (int) $tx->total_amount,
+            (int) $tx->washer_commission,
         ];
     }
 
