@@ -141,6 +141,7 @@ return [
     'sync_success_toast' => 'Sync succeeded: :tab (:rows rows).',
     'sync_failed_toast' => 'Sync failed (:tab): :error',
     'sync_failed_generic' => 'An error occurred while syncing.',
+    'sync_in_progress' => 'A sync is already in progress, please wait a moment.',
     'failed_jobs' => 'Failed Queue Jobs',
     'sync_logs' => 'Sync Logs',
     'tab_name' => 'Sheet Tab',

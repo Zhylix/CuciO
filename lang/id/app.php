@@ -141,6 +141,7 @@ return [
     'sync_success_toast' => 'Sinkronisasi berhasil: :tab (:rows baris).',
     'sync_failed_toast' => 'Sinkronisasi gagal (:tab): :error',
     'sync_failed_generic' => 'Terjadi kesalahan saat sinkronisasi.',
+    'sync_in_progress' => 'Sinkronisasi sedang berjalan, silakan tunggu beberapa saat.',
     'failed_jobs' => 'Antrean Job Gagal',
     'sync_logs' => 'Log Sinkronisasi',
     'tab_name' => 'Tab Sheet',

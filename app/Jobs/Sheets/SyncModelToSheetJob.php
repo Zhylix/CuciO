@@ -6,6 +6,7 @@ use App\Services\Sheets\SheetsSyncService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 
 class SyncModelToSheetJob implements ShouldQueue
 {
@@ -20,6 +21,18 @@ class SyncModelToSheetJob implements ShouldQueue
         public readonly int $modelId,
         public readonly string $action = 'upsert'
     ) {}
+
+    /**
+     * @return array<int, object>
+     */
+    public function middleware(): array
+    {
+        return [
+            (new WithoutOverlapping('sheets-model:' . md5($this->modelClass . ':' . $this->modelId)))
+                ->releaseAfter(10)
+                ->expireAfter(120),
+        ];
+    }
 
     public function handle(SheetsSyncService $syncService): void
     {

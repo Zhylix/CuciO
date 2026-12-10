@@ -100,6 +100,10 @@ class ServicePriceController extends Controller
         $user = auth()->user();
 
         if ($user && ! $user->isOwner()) {
+            $validatedReason = request()->validate([
+                'reason' => ['nullable', 'string', 'max:500'],
+            ]);
+
             ServicePriceRequest::create([
                 'service_id' => $servicePrice->service_id,
                 'vehicle_type_id' => $servicePrice->vehicle_type_id,
@@ -107,7 +111,7 @@ class ServicePriceController extends Controller
                 'requested_by' => $user->id,
                 'current_price' => $servicePrice->price,
                 'proposed_price' => (int) ($servicePrice->service?->price ?? 0),
-                'reason' => request('reason', 'Pengajuan penghapusan tarif khusus kendaraan'),
+                'reason' => $validatedReason['reason'] ?? 'Pengajuan penghapusan tarif khusus kendaraan',
                 'status' => 'pending',
             ]);
 

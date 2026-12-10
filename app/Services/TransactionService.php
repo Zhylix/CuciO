@@ -44,6 +44,7 @@ class TransactionService
         if ($idempotencyKey !== null) {
             $existing = Transaction::withTrashed()
                 ->where('idempotency_key', $idempotencyKey)
+                ->where('cashier_id', $cashier->id)
                 ->first();
             if ($existing) {
                 return $existing->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
@@ -75,7 +76,10 @@ class TransactionService
                     $vehicleType = $vehicleTypeId ? VehicleType::with('basePriceService')->find($vehicleTypeId) : null;
 
                     $rawItems = $data['items'] ?? [];
-                    $services = Service::whereIn('id', collect($rawItems)->pluck('service_id'))->get()->keyBy('id');
+                    $services = Service::with('servicePrices')
+                        ->whereIn('id', collect($rawItems)->pluck('service_id'))
+                        ->get()
+                        ->keyBy('id');
 
                     $subtotal = 0;
                     $lineItems = [];
@@ -618,9 +622,9 @@ class TransactionService
         }
 
         if ($vehicleTypeId !== null) {
-            $explicitPrice = $service->servicePrices()
-                ->where('vehicle_type_id', $vehicleTypeId)
-                ->first();
+            $explicitPrice = $service->relationLoaded('servicePrices')
+                ? $service->servicePrices->firstWhere('vehicle_type_id', $vehicleTypeId)
+                : $service->servicePrices()->where('vehicle_type_id', $vehicleTypeId)->first();
 
             if ($explicitPrice) {
                 if (! $explicitPrice->is_active || (int) $explicitPrice->price <= 0) {

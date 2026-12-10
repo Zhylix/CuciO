@@ -26,6 +26,25 @@
                 </x-stat-card>
             @endforeach
         </div>
+    @else
+        @can('transactions.view')
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <x-stat-card
+                    :label="__('app.today_transactions')"
+                    :value="number_format($todayTransactions)"
+                    icon="receipt-percent"
+                    accent="brand">
+                    <a href="{{ route('pos.index') }}" class="text-xs font-semibold text-brand-700 hover:underline">{{ __('app.pos') }}</a>
+                </x-stat-card>
+                <x-stat-card
+                    :label="__('app.active_queue')"
+                    :value="number_format($activeQueueCount)"
+                    icon="clock"
+                    accent="indigo">
+                    <a href="{{ route('transactions.index') }}" class="text-xs font-semibold text-brand-700 hover:underline">{{ __('app.view_all') }}</a>
+                </x-stat-card>
+            </div>
+        @endcan
     @endcan
 
     <!-- Sales comparison vs previous period -->
@@ -159,12 +178,15 @@
 
 @can('reports.view')
 <script>
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const ctx = document.getElementById('carwash30DayChart');
-    if (!ctx || typeof window.Chart === 'undefined') return;
+    if (!ctx) return;
+
+    const ChartCtor = window.Chart || (typeof window.loadChart === 'function' ? await window.loadChart() : null);
+    if (!ChartCtor) return;
 
     const rows = @json($stats['chart_30_days']);
-    new window.Chart(ctx, {
+    new ChartCtor(ctx, {
         type: 'line',
         data: {
             labels: rows.map(r => r.date),

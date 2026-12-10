@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\VehicleType;
 use App\Models\Washer;
 use App\Services\TransactionService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -89,8 +90,20 @@ class TransactionController extends Controller
             ->when($request->filled('wash_status'), fn ($q) => $q->where('wash_status', $request->string('wash_status')))
             ->when($request->filled('payment_status'), fn ($q) => $q->where('payment_status', $request->string('payment_status')))
             ->when($request->filled('payment_method'), fn ($q) => $q->where('payment_method', $request->string('payment_method')))
-            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('transaction_at', '>=', $request->string('date_from')))
-            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('transaction_at', '<=', $request->string('date_to')))
+            ->when($request->filled('date_from'), function ($q) use ($request): void {
+                try {
+                    $q->where('transaction_at', '>=', Carbon::parse((string) $request->string('date_from'))->startOfDay());
+                } catch (\Throwable) {
+                    // Ignore malformed date filter
+                }
+            })
+            ->when($request->filled('date_to'), function ($q) use ($request): void {
+                try {
+                    $q->where('transaction_at', '<=', Carbon::parse((string) $request->string('date_to'))->endOfDay());
+                } catch (\Throwable) {
+                    // Ignore malformed date filter
+                }
+            })
             ->latest('transaction_at')
             ->paginate(20)
             ->withQueryString();

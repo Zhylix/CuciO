@@ -30,12 +30,35 @@ class DashboardController extends Controller
             ];
 
         $todayTransactions = $canViewTransactions
-            ? Transaction::query()->whereDate('transaction_at', now()->toDateString())->count()
+            ? Transaction::query()
+                ->whereBetween('transaction_at', [now()->startOfDay(), now()->endOfDay()])
+                ->count()
             : 0;
 
-        $activeQueueCount = $canViewTransactions
-            ? Transaction::query()->whereIn('wash_status', ['waiting', 'washing', 'ready'])->count()
-            : 0;
+        $activeQueueCount = 0;
+        $unpaidCompletedCount = 0;
+        $unpaidCompletedAmount = 0;
+
+        if ($canViewTransactions) {
+            $queueAndUnpaid = Transaction::query()
+                ->where(function ($q): void {
+                    $q->whereIn('wash_status', ['waiting', 'washing', 'ready'])
+                        ->orWhere(function ($sub): void {
+                            $sub->where('wash_status', 'completed')
+                                ->where('payment_status', 'unpaid');
+                        });
+                })
+                ->selectRaw(
+                    "SUM(CASE WHEN wash_status IN ('waiting', 'washing', 'ready') THEN 1 ELSE 0 END) as active_queue_count,
+                    SUM(CASE WHEN wash_status = 'completed' AND payment_status = 'unpaid' THEN 1 ELSE 0 END) as unpaid_completed_count,
+                    COALESCE(SUM(CASE WHEN wash_status = 'completed' AND payment_status = 'unpaid' THEN total_amount ELSE 0 END), 0) as unpaid_completed_amount"
+                )
+                ->first();
+
+            $activeQueueCount = (int) ($queueAndUnpaid->active_queue_count ?? 0);
+            $unpaidCompletedCount = (int) ($queueAndUnpaid->unpaid_completed_count ?? 0);
+            $unpaidCompletedAmount = (int) ($queueAndUnpaid->unpaid_completed_amount ?? 0);
+        }
 
         $lowStockItems = $canViewInventory
             ? $reportService->getLowStockItems()
@@ -55,20 +78,6 @@ class DashboardController extends Controller
                 ->limit(8)
                 ->get()
             : collect();
-
-        $unpaidCompletedCount = 0;
-        $unpaidCompletedAmount = 0;
-
-        if ($canViewTransactions) {
-            $unpaidCompletedStats = Transaction::query()
-                ->where('wash_status', 'completed')
-                ->where('payment_status', 'unpaid')
-                ->selectRaw('COUNT(*) as total_count, COALESCE(SUM(total_amount), 0) as total_amount')
-                ->first();
-
-            $unpaidCompletedCount = (int) ($unpaidCompletedStats->total_count ?? 0);
-            $unpaidCompletedAmount = (int) ($unpaidCompletedStats->total_amount ?? 0);
-        }
 
         $salesComparisons = $canViewReports
             ? $salesReportService->getComparisons()

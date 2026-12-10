@@ -4,10 +4,13 @@ namespace App\Models;
 
 use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class BusinessSetting extends Model
 {
     use Auditable;
+
+    public const CACHE_KEY = 'business_setting.current';
 
     protected $fillable = [
         'business_name',
@@ -17,6 +20,12 @@ class BusinessSetting extends Model
         'phone',
         'receipt_footer',
     ];
+
+    protected static function booted(): void
+    {
+        static::saved(static fn () => Cache::forget(self::CACHE_KEY));
+        static::deleted(static fn () => Cache::forget(self::CACHE_KEY));
+    }
 
     public function getLogoUrlAttribute(): ?string
     {
@@ -29,6 +38,10 @@ class BusinessSetting extends Model
 
     public static function current(): self
     {
-        return static::query()->first() ?? new static();
+        $cached = Cache::remember(self::CACHE_KEY, now()->addHours(12), static function (): ?self {
+            return static::query()->first();
+        });
+
+        return $cached ?? new static();
     }
 }

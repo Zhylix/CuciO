@@ -48,13 +48,13 @@ class ReportService
         ];
     }
 
-    public function getReportDataset(string $type, Carbon $start, Carbon $end, ?int $washerId = null): array
+    public function getReportDataset(string $type, Carbon $start, Carbon $end, ?int $washerId = null, ?array $precomputedSummary = null): array
     {
         return match ($type) {
             'daily_income' => $this->dailyIncomeDataset($start, $end),
             'monthly_income' => $this->monthlyIncomeDataset($start, $end),
             'expenses' => $this->expensesDataset($start, $end),
-            'profit_loss' => $this->profitLossDataset($start, $end),
+            'profit_loss' => $this->profitLossDataset($start, $end, $precomputedSummary),
             'washer_commissions' => $this->washerCommissionsDataset($start, $end, $washerId),
             'inventory_movement' => $this->inventoryMovementDataset($start, $end),
             'stock_balance' => $this->stockBalanceDataset(),
@@ -270,35 +270,58 @@ class ReportService
         $start = ($startOverride ?? now()->subMonths($months - 1))->copy()->startOfMonth();
         $end = ($endOverride ?? now())->copy()->endOfMonth();
 
-        // DB-agnostic monthly aggregation (works on both MySQL and SQLite)
-        $txByMonth = Transaction::query()
+        // DB-agnostic monthly aggregation via SQL daily rollup (works on both MySQL and SQLite)
+        $txDaily = Transaction::query()
             ->whereBetween('transaction_at', [$start, $end])
             ->where('payment_status', 'paid')
-            ->get(['transaction_at', 'subtotal', 'discount_amount', 'total_amount', 'washer_commission'])
-            ->groupBy(fn (Transaction $tx) => $tx->transaction_at?->format('Y-m') ?? '');
+            ->selectRaw('DATE(transaction_at) as dt, COUNT(*) as tx_count, COALESCE(SUM(subtotal), 0) as gross, COALESCE(SUM(discount_amount), 0) as discount, COALESCE(SUM(total_amount), 0) as revenue, COALESCE(SUM(washer_commission), 0) as commission')
+            ->groupBy(DB::raw('DATE(transaction_at)'))
+            ->get();
 
-        $expByMonth = Expense::query()
+        $txByMonth = [];
+        foreach ($txDaily as $row) {
+            $ym = substr((string) ($row->dt ?? ''), 0, 7);
+            if ($ym === '') {
+                continue;
+            }
+            $txByMonth[$ym] ??= ['count' => 0, 'gross' => 0, 'discount' => 0, 'revenue' => 0, 'commission' => 0];
+            $txByMonth[$ym]['count'] += (int) $row->tx_count;
+            $txByMonth[$ym]['gross'] += (int) $row->gross;
+            $txByMonth[$ym]['discount'] += (int) $row->discount;
+            $txByMonth[$ym]['revenue'] += (int) $row->revenue;
+            $txByMonth[$ym]['commission'] += (int) $row->commission;
+        }
+
+        $expDaily = Expense::query()
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
             ->where('is_commission_payout', false)
-            ->get(['expense_date', 'amount'])
-            ->groupBy(fn (Expense $e) => $e->expense_date?->format('Y-m') ?? '');
+            ->selectRaw('expense_date as dt, COALESCE(SUM(amount), 0) as expenses')
+            ->groupBy('expense_date')
+            ->get();
+
+        $expByMonth = [];
+        foreach ($expDaily as $row) {
+            $ym = substr((string) ($row->dt ?? ''), 0, 7);
+            if ($ym === '') {
+                continue;
+            }
+            $expByMonth[$ym] = ($expByMonth[$ym] ?? 0) + (int) $row->expenses;
+        }
 
         $rows = collect();
         $cursor = $start->copy()->startOfMonth();
         while ($cursor->lte($end)) {
             $ym = $cursor->format('Y-m');
-            $txGroup = $txByMonth->get($ym, collect());
-            $expGroup = $expByMonth->get($ym, collect());
-
-            $revenue = (int) $txGroup->sum('total_amount');
-            $commission = (int) $txGroup->sum('washer_commission');
-            $expenses = (int) $expGroup->sum('amount');
+            $tx = $txByMonth[$ym] ?? null;
+            $revenue = (int) ($tx['revenue'] ?? 0);
+            $commission = (int) ($tx['commission'] ?? 0);
+            $expenses = (int) ($expByMonth[$ym] ?? 0);
 
             $rows->push([
                 'month' => $ym,
-                'transactions' => $txGroup->count(),
-                'gross_revenue' => (int) $txGroup->sum('subtotal'),
-                'discount' => (int) $txGroup->sum('discount_amount'),
+                'transactions' => (int) ($tx['count'] ?? 0),
+                'gross_revenue' => (int) ($tx['gross'] ?? 0),
+                'discount' => (int) ($tx['discount'] ?? 0),
                 'net_revenue' => $revenue,
                 'expenses' => $expenses,
                 'washer_commissions' => $commission,
@@ -344,15 +367,16 @@ class ReportService
             )
             ->first();
 
-        $totalExpenses = (int) Expense::query()
+        $expenseTotals = Expense::query()
             ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
-            ->where('is_commission_payout', false)
-            ->sum('amount');
+            ->selectRaw(
+                'COALESCE(SUM(CASE WHEN is_commission_payout = 0 THEN amount ELSE 0 END), 0) as operational_expenses,
+                COALESCE(SUM(CASE WHEN is_commission_payout = 1 THEN amount ELSE 0 END), 0) as commission_payouts'
+            )
+            ->first();
 
-        $commissionPayouts = (int) Expense::query()
-            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
-            ->where('is_commission_payout', true)
-            ->sum('amount');
+        $totalExpenses = (int) ($expenseTotals->operational_expenses ?? 0);
+        $commissionPayouts = (int) ($expenseTotals->commission_payouts ?? 0);
 
         $netRevenue = (int) ($totals->net_revenue ?? 0);
         $totalCommission = (int) ($totals->total_commission ?? 0);
@@ -473,9 +497,9 @@ class ReportService
         ];
     }
 
-    private function profitLossDataset(Carbon $start, Carbon $end): array
+    private function profitLossDataset(Carbon $start, Carbon $end, ?array $precomputedSummary = null): array
     {
-        $summary = $this->getSummary($start, $end);
+        $summary = $precomputedSummary ?? $this->getSummary($start, $end);
 
         return [
             'title' => __('reports.report_types.profit_loss'),

@@ -64,6 +64,12 @@ class SyncStatusController extends Controller
                 ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
         }
 
+        if (! config('sheets.immediate', false)) {
+            SyncSheetsSummaryJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
+
+            return back()->with('success', __('app.sync_dispatched'));
+        }
+
         $lock = Cache::lock('sheets:manual-sync', 120);
         if (! $lock->get()) {
             return back()->with('error', __('app.sync_in_progress'));
@@ -105,6 +111,12 @@ class SyncStatusController extends Controller
             return back()
                 ->with('error', __('app.sheets_not_configured_banner'))
                 ->withErrors(['sheets' => __('app.sheets_not_configured_banner')]);
+        }
+
+        if (! config('sheets.immediate', false)) {
+            RebuildSheetsJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
+
+            return back()->with('success', __('app.rebuild_dispatched'));
         }
 
         $lock = Cache::lock('sheets:manual-sync', 120);

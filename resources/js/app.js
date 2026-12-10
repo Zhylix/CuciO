@@ -1,8 +1,10 @@
 import Alpine from 'alpinejs';
-import Chart from 'chart.js/auto';
 
 window.Alpine = Alpine;
-window.Chart = Chart;
+window.loadChart = () => import('chart.js/auto').then((module) => {
+    window.Chart = module.default;
+    return module.default;
+});
 
 window.formatRupiah = function (value) {
     if (value === null || value === undefined || value === '') return '';

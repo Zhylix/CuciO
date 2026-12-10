@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Transaction;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Simple sales (paid transactions only) breakdown per day / week / month,
@@ -80,40 +81,71 @@ class SalesReportService
     {
         $now = now();
 
-        return [
-            'day' => $this->compare(
-                $now->copy()->startOfDay(), $now->copy(),
-                $now->copy()->subDay()->startOfDay(), $now->copy()->subDay()->endOfDay()
-            ),
-            'week' => $this->compare(
-                $now->copy()->startOfWeek(), $now->copy(),
-                $now->copy()->subWeek()->startOfWeek(), $now->copy()->subWeek()->startOfWeek()->addSeconds((int) $now->copy()->startOfWeek()->diffInSeconds($now))
-            ),
-            'month' => $this->compare(
-                $now->copy()->startOfMonth(), $now->copy(),
-                $now->copy()->subMonthNoOverflow()->startOfMonth(), $now->copy()->subMonthNoOverflow()->startOfMonth()->addSeconds((int) $now->copy()->startOfMonth()->diffInSeconds($now))
-            ),
+        $periods = [
+            'day' => [
+                'cur_start' => $now->copy()->startOfDay(),
+                'cur_end' => $now->copy(),
+                'prev_start' => $now->copy()->subDay()->startOfDay(),
+                'prev_end' => $now->copy()->subDay()->endOfDay(),
+            ],
+            'week' => [
+                'cur_start' => $now->copy()->startOfWeek(),
+                'cur_end' => $now->copy(),
+                'prev_start' => $now->copy()->subWeek()->startOfWeek(),
+                'prev_end' => $now->copy()->subWeek()->startOfWeek()->addSeconds((int) $now->copy()->startOfWeek()->diffInSeconds($now)),
+            ],
+            'month' => [
+                'cur_start' => $now->copy()->startOfMonth(),
+                'cur_end' => $now->copy(),
+                'prev_start' => $now->copy()->subMonthNoOverflow()->startOfMonth(),
+                'prev_end' => $now->copy()->subMonthNoOverflow()->startOfMonth()->addSeconds((int) $now->copy()->startOfMonth()->diffInSeconds($now)),
+            ],
         ];
-    }
 
-    private function compare(Carbon $curStart, Carbon $curEnd, Carbon $prevStart, Carbon $prevEnd): array
-    {
-        $current = $this->sum($curStart, $curEnd);
-        $previous = $this->sum($prevStart, $prevEnd);
+        $minStart = collect($periods)
+            ->flatMap(fn (array $p) => [$p['cur_start'], $p['prev_start']])
+            ->min();
 
-        return $this->delta($current, $previous) + [
-            'current_label' => $curStart->format('Y-m-d').' – '.$curEnd->format('Y-m-d'),
-            'previous_label' => $prevStart->format('Y-m-d').' – '.$prevEnd->format('Y-m-d'),
-        ];
-    }
+        $bindings = [];
+        $selects = [];
 
-    private function sum(Carbon $start, Carbon $end): array
-    {
-        $q = Transaction::query()
+        foreach ($periods as $key => $p) {
+            foreach (['cur', 'prev'] as $side) {
+                $s = $p["{$side}_start"]->toDateTimeString();
+                $e = $p["{$side}_end"]->toDateTimeString();
+                $selects[] = "SUM(CASE WHEN transaction_at >= ? AND transaction_at <= ? THEN 1 ELSE 0 END) as {$key}_{$side}_count";
+                $bindings[] = $s;
+                $bindings[] = $e;
+                $selects[] = "COALESCE(SUM(CASE WHEN transaction_at >= ? AND transaction_at <= ? THEN total_amount ELSE 0 END), 0) as {$key}_{$side}_total";
+                $bindings[] = $s;
+                $bindings[] = $e;
+            }
+        }
+
+        $row = Transaction::query()
             ->where('payment_status', 'paid')
-            ->whereBetween('transaction_at', [$start, $end]);
+            ->whereBetween('transaction_at', [$minStart, $now])
+            ->selectRaw(implode(', ', $selects), $bindings)
+            ->first();
 
-        return ['count' => (int) $q->count(), 'total' => (int) $q->sum('total_amount')];
+        $result = [];
+        foreach ($periods as $key => $p) {
+            $current = [
+                'count' => (int) ($row->{"{$key}_cur_count"} ?? 0),
+                'total' => (int) ($row->{"{$key}_cur_total"} ?? 0),
+            ];
+            $previous = [
+                'count' => (int) ($row->{"{$key}_prev_count"} ?? 0),
+                'total' => (int) ($row->{"{$key}_prev_total"} ?? 0),
+            ];
+
+            $result[$key] = $this->delta($current, $previous) + [
+                'current_label' => $p['cur_start']->format('Y-m-d').' – '.$p['cur_end']->format('Y-m-d'),
+                'previous_label' => $p['prev_start']->format('Y-m-d').' – '.$p['prev_end']->format('Y-m-d'),
+            ];
+        }
+
+        return $result;
     }
 
     /**
@@ -152,16 +184,30 @@ class SalesReportService
     {
         $buckets = [];
 
-        Transaction::query()
+        $dailyRows = Transaction::query()
             ->where('payment_status', 'paid')
             ->whereBetween('transaction_at', [$start, $end])
-            ->get(['id', 'transaction_at', 'total_amount'])
-            ->each(function (Transaction $tx) use (&$buckets, $format): void {
-                $key = $format === 'W' ? $this->weekKey($tx->transaction_at) : $tx->transaction_at->format($format);
-                $buckets[$key] ??= ['count' => 0, 'total' => 0];
-                $buckets[$key]['count']++;
-                $buckets[$key]['total'] += (int) $tx->total_amount;
-            });
+            ->selectRaw('DATE(transaction_at) as dt, COUNT(*) as tx_count, COALESCE(SUM(total_amount), 0) as total_amount')
+            ->groupBy(DB::raw('DATE(transaction_at)'))
+            ->get();
+
+        foreach ($dailyRows as $row) {
+            $dt = (string) ($row->dt ?? '');
+            if ($dt === '') {
+                continue;
+            }
+
+            $key = match ($format) {
+                'Y-m-d' => $dt,
+                'Y-m' => substr($dt, 0, 7),
+                'W' => $this->weekKey(Carbon::parse($dt)),
+                default => Carbon::parse($dt)->format($format),
+            };
+
+            $buckets[$key] ??= ['count' => 0, 'total' => 0];
+            $buckets[$key]['count'] += (int) $row->tx_count;
+            $buckets[$key]['total'] += (int) $row->total_amount;
+        }
 
         return $buckets;
     }

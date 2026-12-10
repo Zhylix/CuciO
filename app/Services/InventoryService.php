@@ -180,7 +180,7 @@ class InventoryService
             ->where('reference_id', $transaction->id)
             ->where('type', 'usage')
             ->where('quantity_change', '<', 0)
-            ->with('inventoryItem')
+            ->with(['inventoryItem' => fn ($query) => $query->withTrashed()])
             ->get();
 
         foreach ($usages as $usage) {
@@ -256,7 +256,7 @@ class InventoryService
                 }
             }
 
-            $lockedTx->update(['stock_deducted' => true]);
+            $lockedTx->forceFill(['stock_deducted' => true])->saveQuietly();
         });
     }
 

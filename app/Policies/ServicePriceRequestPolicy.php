@@ -14,6 +14,6 @@ class ServicePriceRequestPolicy
 
     public function review(User $user, ServicePriceRequest $request): bool
     {
-        return $user->isOwner();
+        return $user->isOwner() && (int) $request->requested_by !== (int) $user->id;
     }
 }

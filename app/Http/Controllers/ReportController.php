@@ -23,7 +23,7 @@ class ReportController extends Controller
         [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
 
         $summary = $reportService->getSummary($startDate, $endDate);
-        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId);
+        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId, $summary);
         $reportTypes = ReportService::localizedReportTypes();
         $washers = Washer::orderBy('name')->get(['id', 'name']);
 

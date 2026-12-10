@@ -114,8 +114,10 @@ class VehicleTypeController extends Controller
             return;
         }
 
-        $digits = preg_replace('/\D+/', '', (string) $raw);
-        $request->merge(['price' => $digits === '' ? null : (int) $digits]);
+        $parsed = \App\Support\Currency::parseIdr($raw);
+        if ($parsed !== null) {
+            $request->merge(['price' => $parsed]);
+        }
     }
 
     public function destroy(VehicleType $vehicleType): RedirectResponse
