@@ -5,6 +5,7 @@ namespace App\Http\Requests\Transaction;
 use App\Http\Requests\Concerns\ParsesRupiahInput;
 use App\Models\VehicleType;
 use App\Rules\IndonesianPlateNumber;
+use App\Support\Currency;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -27,6 +28,34 @@ class StoreTransactionRequest extends FormRequest
                 'plate_number' => IndonesianPlateNumber::normalize($this->input('plate_number')),
             ]);
         }
+
+        if (is_array($this->input('custom_addons'))) {
+            $normalizedAddons = [];
+            foreach ($this->input('custom_addons') as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+
+                $name = isset($row['name']) && is_string($row['name']) ? trim($row['name']) : '';
+                $rawPrice = $row['price'] ?? null;
+                $parsedPrice = Currency::parseIdr($rawPrice);
+
+                // Ignore completely blank rows left in the form
+                if ($name === '' && ($rawPrice === null || $rawPrice === '' || $parsedPrice === 0)) {
+                    continue;
+                }
+
+                $normalizedAddons[] = [
+                    'name' => $name,
+                    'price' => $parsedPrice,
+                    'quantity' => isset($row['quantity']) && $row['quantity'] !== '' ? (int) $row['quantity'] : 1,
+                ];
+            }
+
+            $this->merge([
+                'custom_addons' => $normalizedAddons,
+            ]);
+        }
     }
 
     public function rules(): array
@@ -37,12 +66,12 @@ class StoreTransactionRequest extends FormRequest
         $maxDate = now($displayTz)->endOfDay()->toDateTimeString();
 
         return [
-            'transaction_at' => ['nullable', 'date', 'after_or_equal:' . $minDate, 'before_or_equal:' . $maxDate],
+            'transaction_at' => ['nullable', 'date', 'after_or_equal:'.$minDate, 'before_or_equal:'.$maxDate],
             'customer_id' => ['nullable', 'exists:customers,id'],
             'customer_name' => ['nullable', 'string', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
             'save_as_customer' => ['nullable', 'boolean'],
-            'plate_number' => ['nullable', 'string', 'max:15', new IndonesianPlateNumber()],
+            'plate_number' => ['nullable', 'string', 'max:15', new IndonesianPlateNumber],
             'vehicle_type_id' => ['nullable', Rule::exists('vehicle_types', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'washer_id' => ['nullable', Rule::exists('washers', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'wash_status' => ['nullable', 'string', Rule::in(['waiting', 'washing', 'ready', 'completed'])],
@@ -63,6 +92,10 @@ class StoreTransactionRequest extends FormRequest
             'items.*.service_id' => ['required', Rule::exists('services', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.washer_id' => ['nullable', Rule::exists('washers', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:50'],
+            'custom_addons' => ['nullable', 'array', 'max:50'],
+            'custom_addons.*.name' => ['required', 'string', 'max:150'],
+            'custom_addons.*.price' => ['required', 'integer', 'min:1', 'max:100000000'],
+            'custom_addons.*.quantity' => ['nullable', 'integer', 'min:1', 'max:50'],
         ];
     }
 
@@ -74,12 +107,17 @@ class StoreTransactionRequest extends FormRequest
                 return;
             }
 
+            $customAddons = $this->input('custom_addons', []);
+            if (is_array($customAddons) && count($customAddons) > 0) {
+                return;
+            }
+
             $vehicleTypeId = $this->input('vehicle_type_id');
             $hasVehiclePrice = $vehicleTypeId
                 && ((VehicleType::with('basePriceService')->find($vehicleTypeId)?->price ?? 0) > 0);
 
             if (! $hasVehiclePrice) {
-                $validator->errors()->add('items', 'Pilih minimal 1 layanan atau tipe kendaraan yang memiliki tarif.');
+                $validator->errors()->add('items', 'Pilih minimal 1 layanan, add-on, atau tipe kendaraan yang memiliki tarif.');
             }
         });
     }
@@ -92,6 +130,10 @@ class StoreTransactionRequest extends FormRequest
             'discount_reason.min' => 'Alasan diskon minimal 5 karakter.',
             'discount_amount.integer' => 'Nominal diskon harus berupa angka bulat.',
             'discount_amount.min' => 'Nominal diskon tidak boleh negatif.',
+            'custom_addons.*.name.required' => 'Nama add-on wajib diisi.',
+            'custom_addons.*.price.required' => 'Harga add-on wajib diisi.',
+            'custom_addons.*.price.integer' => 'Harga add-on harus berupa angka bulat.',
+            'custom_addons.*.price.min' => 'Harga add-on minimal Rp 1.',
         ];
     }
 }

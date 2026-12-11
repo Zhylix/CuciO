@@ -3,14 +3,30 @@
 @section('title', __('pos.title'))
 
 @section('content')
+@php
+    $initialCustomAddons = collect(old('custom_addons', []))->values()->map(function ($row, $idx): array {
+        $price = \App\Support\Currency::parseIdr($row['price'] ?? 0) ?? 0;
+
+        return [
+            'id' => $idx + 1,
+            'name' => is_string($row['name'] ?? null) ? $row['name'] : '',
+            'price' => $price,
+            'priceDisplay' => $price > 0 ? \App\Support\Currency::idr($price) : '',
+            'quantity' => max(1, (int) ($row['quantity'] ?? 1)),
+        ];
+    })->all();
+@endphp
 <div class="grid grid-cols-1 xl:grid-cols-3 gap-6" x-data="{
     vehicleTypeId: @js(old('vehicle_type_id', '')),
     customerId: @js(old('customer_id', '')),
     saveAsCustomer: @js((bool) old('save_as_customer', false)),
     customersMap: @js($customersJson),
     vehiclePriceMap: @js($vehiclePriceMap ?? []),
-    discount: 0,
-    discountDisplay: '',
+    addonPresets: @js($addonPresets ?? []),
+    addons: @js($initialCustomAddons),
+    nextAddonId: {{ count($initialCustomAddons) + 1 }},
+    discount: {{ (int) (\App\Support\Currency::parseIdr(old('discount_amount', 0)) ?? 0) }},
+    discountDisplay: @js((int) (\App\Support\Currency::parseIdr(old('discount_amount', 0)) ?? 0) > 0 ? \App\Support\Currency::idr((int) \App\Support\Currency::parseIdr(old('discount_amount', 0))) : ''),
     onCustomerChange() {
         if (!this.customerId) {
             return;
@@ -27,12 +43,45 @@
         this.discount = digits ? Number(digits) : 0;
         this.discountDisplay = digits ? this.formatIdr(this.discount) : '';
     },
+    addAddon(name = '', price = 0) {
+        const numPrice = Math.max(0, Math.round(Number(price) || 0));
+        this.addons.push({
+            id: this.nextAddonId++,
+            name: name,
+            price: numPrice,
+            priceDisplay: numPrice > 0 ? this.formatIdr(numPrice) : '',
+            quantity: 1,
+        });
+    },
+    addPresetAddon(preset) {
+        let resolved = Number(preset.price || 0);
+        if (this.vehicleTypeId && preset.by_vehicle && preset.by_vehicle[this.vehicleTypeId]) {
+            resolved = Number(preset.by_vehicle[this.vehicleTypeId]);
+        }
+        this.addAddon(preset.name, resolved);
+    },
+    removeAddon(index) {
+        this.addons.splice(index, 1);
+    },
+    onAddonPriceInput(index, e) {
+        const digits = e.target.value.replace(/\D/g, '');
+        const num = digits ? Number(digits) : 0;
+        this.addons[index].price = num;
+        this.addons[index].priceDisplay = digits ? this.formatIdr(num) : '';
+    },
+    addonsTotal() {
+        return this.addons.reduce((sum, item) => {
+            const p = Math.max(0, Number(item.price) || 0);
+            const q = Math.max(1, parseInt(item.quantity) || 1);
+            return sum + (p * q);
+        }, 0);
+    },
     vehiclePrice() {
         if (!this.vehicleTypeId || !this.vehiclePriceMap) return 0;
         return Number(this.vehiclePriceMap[this.vehicleTypeId] || 0);
     },
     subtotal() {
-        return this.vehiclePrice();
+        return this.vehiclePrice() + this.addonsTotal();
     },
     total() {
         return Math.max(0, this.subtotal() - (parseInt(this.discount) || 0));
@@ -50,7 +99,7 @@
             <input type="hidden" name="_idempotency_key" value="{{ $idempotencyKey ?? \Illuminate\Support\Str::uuid()->toString() }}">
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')" x-model="vehicleTypeId" required class="py-2.5">
+                <x-select name="vehicle_type_id" :label="__('pos.vehicle_type')" x-model="vehicleTypeId" x-bind:required="addonsTotal() <= 0" class="py-2.5">
                     <option value="">-- {{ __('app.all') }} --</option>
                     @foreach($vehicleTypes as $vt)
                         <option value="{{ $vt->id }}">
@@ -104,6 +153,95 @@
                 </div>
             </div>
 
+            <!-- Custom Add-ons Section -->
+            <div class="pt-4 border-t border-slate-200 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900">{{ __('pos.addons') }}</h3>
+                    </div>
+                    <button type="button"
+                            @click="addAddon()"
+                            class="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 sm:py-1.5 rounded-lg border border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 active:bg-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition cursor-pointer">
+                        <x-icon name="plus" class="w-4 h-4" />
+                        <span>{{ __('pos.add_addon') }}</span>
+                    </button>
+                </div>
+
+                @if(! empty($addonPresets))
+                    <div class="space-y-1.5">
+                        <p class="text-xs text-slate-500">{{ __('pos.addon_quick_picks') }}</p>
+                        <div class="flex flex-wrap gap-1.5">
+                            <template x-for="preset in addonPresets" :key="preset.id">
+                                <button type="button"
+                                        @click="addPresetAddon(preset)"
+                                        class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition cursor-pointer">
+                                    <x-icon name="plus" class="w-3.5 h-3.5" />
+                                    <span x-text="preset.name"></span>
+                                    <span class="text-slate-400">·</span>
+                                    <span class="tabular-nums font-semibold" x-text="formatIdr((vehicleTypeId && preset.by_vehicle && preset.by_vehicle[vehicleTypeId]) ? preset.by_vehicle[vehicleTypeId] : preset.price)"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                @endif
+
+                <div x-show="addons.length === 0" class="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-3.5 py-3 text-xs text-slate-500">
+                    {{ __('pos.addon_empty_hint') }}
+                </div>
+
+                <div x-show="addons.length > 0" x-cloak class="space-y-2.5">
+                    <template x-for="(addon, index) in addons" :key="addon.id">
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                            <div class="sm:col-span-5">
+                                <label class="block text-xs font-medium text-slate-700 mb-1">{{ __('pos.addon_name') }}</label>
+                                <input type="text"
+                                       :name="'custom_addons[' + index + '][name]'"
+                                       x-model="addon.name"
+                                       maxlength="150"
+                                       required
+                                       placeholder="{{ __('pos.addon_name_placeholder') }}"
+                                       class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                            </div>
+                            <div class="sm:col-span-4">
+                                <label class="block text-xs font-medium text-slate-700 mb-1">{{ __('pos.addon_price') }}</label>
+                                <input type="hidden" :name="'custom_addons[' + index + '][price]'" :value="addon.price">
+                                <input type="text"
+                                       inputmode="numeric"
+                                       :value="addon.priceDisplay"
+                                       @input="onAddonPriceInput(index, $event)"
+                                       required
+                                       placeholder="{{ __('pos.addon_price_placeholder') }}"
+                                       class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block text-xs font-medium text-slate-700 mb-1">{{ __('pos.quantity') }}</label>
+                                <input type="number"
+                                       :name="'custom_addons[' + index + '][quantity]'"
+                                       x-model.number="addon.quantity"
+                                       min="1"
+                                       max="50"
+                                       required
+                                       class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                            </div>
+                            <div class="sm:col-span-1 flex items-center justify-between sm:justify-end gap-2">
+                                <span class="sm:hidden text-xs font-semibold text-slate-700 tabular-nums"
+                                      x-text="formatIdr((Number(addon.price) || 0) * Math.max(1, parseInt(addon.quantity) || 1))"></span>
+                                <button type="button"
+                                        @click="removeAddon(index)"
+                                        aria-label="{{ __('app.delete') }}"
+                                        class="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+                                    <x-icon name="trash" class="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                @if($errors->has('custom_addons') || $errors->has('custom_addons.*'))
+                    <p class="text-xs text-rose-600">{{ $errors->first('custom_addons') ?: $errors->first('custom_addons.*') }}</p>
+                @endif
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-200">
                 <div>
                     <input type="hidden" name="discount_amount" :value="discount">
@@ -148,10 +286,11 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 text-white rounded-xl p-4 shadow-xs">
                 <div class="tabular-nums">
                     <div x-show="vehiclePrice() > 0" x-cloak class="text-xs text-slate-300">{{ __('pos.base_wash_price') }}: <span x-text="formatIdr(vehiclePrice())"></span></div>
+                    <div x-show="addonsTotal() > 0" x-cloak class="text-xs text-brand-300">{{ __('pos.addons') }}: <span x-text="formatIdr(addonsTotal())"></span></div>
                     <div class="text-xs text-slate-400">{{ __('pos.subtotal') }}: <span x-text="formatIdr(subtotal())"></span></div>
                     <div class="text-xl font-bold tracking-tight mt-0.5">{{ __('pos.total') }}: <span x-text="formatIdr(total())"></span></div>
                 </div>
-                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="vehiclePrice() <= 0" class="w-full sm:w-auto min-h-[48px]">
+                <x-button type="submit" variant="primary" size="lg" x-bind:disabled="subtotal() <= 0" class="w-full sm:w-auto min-h-[48px]">
                     {{ __('app.submit') }}
                 </x-button>
             </div>
@@ -161,6 +300,7 @@
     <!-- Right: Active Wash Queue -->
     <div class="bg-surface rounded-xl border border-slate-200/80 shadow-xs p-5"
          x-data="{
+            addonPresets: @js($addonPresets ?? []),
             confirmModal: {
                 open: false,
                 plate: '',
@@ -179,6 +319,19 @@
                 amount: '',
                 deleteUrl: '',
                 reason: ''
+            },
+            addonModal: {
+                open: false,
+                plate: '',
+                invoice: '',
+                currentTotal: 0,
+                isPaid: false,
+                vehicleTypeId: '',
+                actionUrl: '',
+                name: '',
+                price: 0,
+                priceDisplay: '',
+                quantity: 1
             },
             openUnpaidModal(payload) {
                 this.confirmModal = {
@@ -202,6 +355,46 @@
                     deleteUrl: payload.deleteUrl,
                     reason: ''
                 };
+            },
+            openAddonModal(payload) {
+                this.addonModal = {
+                    open: true,
+                    plate: payload.plate,
+                    invoice: payload.invoice,
+                    currentTotal: Number(payload.currentTotal || 0),
+                    isPaid: Boolean(payload.isPaid),
+                    vehicleTypeId: payload.vehicleTypeId ? String(payload.vehicleTypeId) : '',
+                    actionUrl: payload.actionUrl,
+                    name: '',
+                    price: 0,
+                    priceDisplay: '',
+                    quantity: 1
+                };
+            },
+            applyQueuePreset(preset) {
+                let resolved = Number(preset.price || 0);
+                if (this.addonModal.vehicleTypeId && preset.by_vehicle && preset.by_vehicle[this.addonModal.vehicleTypeId]) {
+                    resolved = Number(preset.by_vehicle[this.addonModal.vehicleTypeId]);
+                }
+                this.addonModal.name = preset.name;
+                this.addonModal.price = resolved;
+                this.addonModal.priceDisplay = resolved > 0 ? this.formatIdr(resolved) : '';
+            },
+            onQueueAddonPriceInput(e) {
+                const digits = e.target.value.replace(/\D/g, '');
+                const num = digits ? Number(digits) : 0;
+                this.addonModal.price = num;
+                this.addonModal.priceDisplay = digits ? this.formatIdr(num) : '';
+            },
+            queueAddonSubtotal() {
+                const p = Math.max(0, Number(this.addonModal.price) || 0);
+                const q = Math.max(1, parseInt(this.addonModal.quantity) || 1);
+                return p * q;
+            },
+            formatIdr(val) {
+                const num = Math.round(Number(val) || 0);
+                const prefix = num < 0 ? '-Rp ' : 'Rp ';
+                return prefix + new Intl.NumberFormat('id-ID').format(Math.abs(num));
             }
          }">
         <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
@@ -252,13 +445,32 @@
                         {{ \App\Support\DateTimeHelper::formatCalendarDate($tx->transaction_at) }}
                     </div>
                     <div class="text-xs text-slate-700">
-                        {{ $tx->items->pluck('service_name')->implode(', ') }}
+                        {{ $tx->items->map(fn ($item) => $item->quantity > 1 ? "{$item->service_name} (x{$item->quantity})" : $item->service_name)->implode(', ') }}
                     </div>
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
                         <span class="text-xs font-semibold tabular-nums {{ $tx->payment_status === 'paid' ? 'text-emerald-600' : 'text-rose-600' }}">
                             {{ __('pos.payment_statuses.' . $tx->payment_status) }} · {{ $formattedTotal }}
                         </span>
                         <div class="flex flex-wrap items-center gap-1.5">
+                            @can('update', $tx)
+                                @if(! ($tx->wash_status === 'completed' && $tx->payment_status === 'paid'))
+                                    <button type="button"
+                                            @click="openAddonModal({
+                                                plate: @js($tx->plate_number && $tx->plate_number !== '-' ? $tx->plate_number : ($tx->vehicleType?->name ?? $tx->invoice_number)),
+                                                invoice: @js($tx->invoice_number),
+                                                currentTotal: @js((int) $tx->total_amount),
+                                                isPaid: @js($tx->payment_status === 'paid'),
+                                                vehicleTypeId: @js($tx->vehicle_type_id),
+                                                actionUrl: @js(route('transactions.addons.store', $tx))
+                                            })"
+                                            title="{{ __('pos.add_addon') }}"
+                                            aria-label="{{ __('pos.add_addon') }}"
+                                            class="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-2 sm:px-2 sm:py-1.5 rounded-lg border border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 active:bg-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition cursor-pointer">
+                                        <x-icon name="plus" class="w-3.5 h-3.5" />
+                                        <span>Add-on</span>
+                                    </button>
+                                @endif
+                            @endcan
                             @can('delete', $tx)
                                 <button type="button"
                                         @click="openDeleteModal({
@@ -433,6 +645,112 @@
                         </x-button>
                         <x-button type="submit" variant="danger" size="md" class="w-full sm:w-auto" x-bind:disabled="deleteModal.reason.trim().length < 5">
                             {{ __('pos.confirm_delete_queue') }}
+                        </x-button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Add Custom Add-on to Queue Modal -->
+        <div x-show="addonModal.open"
+             x-cloak
+             x-transition.opacity.duration.150ms
+             class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4"
+             @keydown.escape.window="addonModal.open = false">
+            <div class="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 sm:max-w-md w-full p-5 sm:p-6 space-y-4 shadow-xl max-h-[90dvh] overflow-y-auto safe-bottom-bar" @click.outside="addonModal.open = false">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-3 min-w-0">
+                        <div class="h-10 w-10 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
+                            <x-icon name="plus" class="w-5 h-5" />
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-base font-bold text-slate-900">{{ __('pos.addon_queue_modal_title') }}</h3>
+                            <p class="text-xs text-slate-500 mt-0.5 font-mono truncate">
+                                <span x-text="addonModal.plate"></span> · <span x-text="addonModal.invoice"></span>
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" @click="addonModal.open = false" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer" aria-label="Close">
+                        <x-icon name="x-mark" class="w-5 h-5" />
+                    </button>
+                </div>
+
+                <div x-show="addonModal.isPaid" x-cloak class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    {{ __('pos.addon_queue_paid_notice') }}
+                </div>
+
+                <template x-if="addonPresets.length > 0">
+                    <div class="space-y-1.5">
+                        <p class="text-xs text-slate-500">{{ __('pos.addon_quick_picks') }}</p>
+                        <div class="flex flex-wrap gap-1.5">
+                            <template x-for="preset in addonPresets" :key="preset.id">
+                                <button type="button"
+                                        @click="applyQueuePreset(preset)"
+                                        class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition cursor-pointer">
+                                    <span x-text="preset.name"></span>
+                                    <span class="text-slate-400">·</span>
+                                    <span class="tabular-nums font-semibold" x-text="formatIdr((addonModal.vehicleTypeId && preset.by_vehicle && preset.by_vehicle[addonModal.vehicleTypeId]) ? preset.by_vehicle[addonModal.vehicleTypeId] : preset.price)"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+
+                <form :action="addonModal.actionUrl" method="POST" class="space-y-4">
+                    @csrf
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.addon_name') }} *</label>
+                        <input type="text"
+                               name="name"
+                               x-model="addonModal.name"
+                               maxlength="150"
+                               required
+                               placeholder="{{ __('pos.addon_name_placeholder') }}"
+                               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="col-span-2">
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.addon_price') }} *</label>
+                            <input type="hidden" name="price" :value="addonModal.price">
+                            <input type="text"
+                                   inputmode="numeric"
+                                   :value="addonModal.priceDisplay"
+                                   @input="onQueueAddonPriceInput($event)"
+                                   required
+                                   placeholder="{{ __('pos.addon_price_placeholder') }}"
+                                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">{{ __('pos.quantity') }}</label>
+                            <input type="number"
+                                   name="quantity"
+                                   x-model.number="addonModal.quantity"
+                                   min="1"
+                                   max="50"
+                                   required
+                                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500">
+                        </div>
+                    </div>
+
+                    <div class="rounded-xl bg-slate-900 text-white p-3.5 text-xs space-y-1 tabular-nums">
+                        <div class="flex justify-between text-slate-300">
+                            <span>{{ __('pos.addons') }}</span>
+                            <span x-text="'+' + formatIdr(queueAddonSubtotal())"></span>
+                        </div>
+                        <div class="flex justify-between text-sm font-bold pt-1 border-t border-slate-700">
+                            <span>{{ __('pos.addon_new_total') }}</span>
+                            <span x-text="formatIdr(addonModal.currentTotal + queueAddonSubtotal())"></span>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+                        <x-button type="button" variant="secondary" size="md" class="w-full sm:w-auto" @click="addonModal.open = false">
+                            {{ __('app.cancel') }}
+                        </x-button>
+                        <x-button type="submit" variant="primary" size="md" class="w-full sm:w-auto" x-bind:disabled="addonModal.name.trim().length === 0 || addonModal.price <= 0">
+                            {{ __('pos.save_addon') }}
                         </x-button>
                     </div>
                 </form>

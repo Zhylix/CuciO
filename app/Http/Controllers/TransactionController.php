@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\PaymentRequiredException;
+use App\Http\Requests\Transaction\StoreTransactionAddonRequest;
 use App\Http\Requests\Transaction\StoreTransactionRequest;
 use App\Models\Customer;
 use App\Models\Service;
@@ -58,6 +59,21 @@ class TransactionController extends Controller
             ];
         }
 
+        $addonPresets = $services
+            ->where('is_addon', true)
+            ->map(fn (Service $service): array => [
+                'id' => $service->id,
+                'name' => $service->name,
+                'price' => (int) $service->price,
+                'by_vehicle' => $service->servicePrices
+                    ->where('is_active', true)
+                    ->pluck('price', 'vehicle_type_id')
+                    ->map(fn ($p) => (int) $p)
+                    ->all(),
+            ])
+            ->values()
+            ->all();
+
         $activeQueue = Transaction::with(['items', 'vehicleType', 'washer'])
             ->where(function ($q): void {
                 $q->whereIn('wash_status', ['waiting', 'washing', 'ready'])
@@ -71,7 +87,7 @@ class TransactionController extends Controller
 
         $idempotencyKey = Str::uuid()->toString();
 
-        return view('pos.index', compact('vehicleTypes', 'vehiclePriceMap', 'services', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue', 'idempotencyKey'));
+        return view('pos.index', compact('vehicleTypes', 'vehiclePriceMap', 'services', 'addonPresets', 'washers', 'customers', 'customersJson', 'priceMap', 'activeQueue', 'idempotencyKey'));
     }
 
     public function index(Request $request): View
@@ -247,6 +263,19 @@ class TransactionController extends Controller
         );
 
         return back()->with('success', __('pos.payment_updated'));
+    }
+
+    public function addAddon(StoreTransactionAddonRequest $request, Transaction $transaction): RedirectResponse
+    {
+        Gate::authorize('update', $transaction);
+
+        $this->transactionService->addCustomAddon(
+            transaction: $transaction,
+            data: $request->validated(),
+            actor: $request->user()
+        );
+
+        return back()->with('success', __('pos.addon_added'));
     }
 
     public function destroy(Request $request, Transaction $transaction): RedirectResponse

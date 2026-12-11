@@ -91,7 +91,7 @@ class TransactionService
                         $lineItems[] = [
                             'service_id' => null,
                             'washer_id' => $data['washer_id'] ?? null,
-                            'service_name' => 'Cuci ' . $vehicleType->name,
+                            'service_name' => 'Cuci '.$vehicleType->name,
                             'unit_price' => $vtPrice,
                             'quantity' => 1,
                             'subtotal' => $vtPrice,
@@ -116,6 +116,28 @@ class TransactionService
                             'unit_price' => $unitPrice,
                             'quantity' => $qty,
                             'subtotal' => $lineSubtotal,
+                        ];
+                    }
+
+                    foreach ($data['custom_addons'] ?? [] as $addon) {
+                        $addonName = isset($addon['name']) ? trim((string) $addon['name']) : '';
+                        $addonPrice = max(0, (int) ($addon['price'] ?? 0));
+                        $addonQty = max(1, (int) ($addon['quantity'] ?? 1));
+
+                        if ($addonName === '' || $addonPrice <= 0) {
+                            continue;
+                        }
+
+                        $addonSubtotal = $addonPrice * $addonQty;
+                        $subtotal += $addonSubtotal;
+
+                        $lineItems[] = [
+                            'service_id' => null,
+                            'washer_id' => $addon['washer_id'] ?? ($data['washer_id'] ?? null),
+                            'service_name' => $addonName,
+                            'unit_price' => $addonPrice,
+                            'quantity' => $addonQty,
+                            'subtotal' => $addonSubtotal,
                         ];
                     }
 
@@ -380,6 +402,108 @@ class TransactionService
         });
     }
 
+    public function addCustomAddon(Transaction $transaction, array $data, User $actor): Transaction
+    {
+        $name = isset($data['name']) ? trim((string) $data['name']) : '';
+        $unitPrice = (int) ($data['price'] ?? 0);
+        $quantity = max(1, (int) ($data['quantity'] ?? 1));
+
+        if ($name === '') {
+            throw ValidationException::withMessages([
+                'name' => 'Nama add-on wajib diisi.',
+            ]);
+        }
+
+        if ($unitPrice <= 0) {
+            throw ValidationException::withMessages([
+                'price' => 'Harga add-on minimal Rp 1.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($transaction, $name, $unitPrice, $quantity, $actor): Transaction {
+            $lockedTx = Transaction::withTrashed()
+                ->with('items')
+                ->lockForUpdate()
+                ->findOrFail($transaction->id);
+
+            if ($lockedTx->voided_at !== null || $lockedTx->trashed()) {
+                throw ValidationException::withMessages([
+                    'name' => 'Tidak dapat menambahkan add-on ke transaksi yang sudah dibatalkan.',
+                ]);
+            }
+
+            if ($lockedTx->wash_status === 'completed' && $lockedTx->payment_status === 'paid') {
+                throw ValidationException::withMessages([
+                    'name' => 'Tidak dapat menambahkan add-on ke transaksi yang sudah selesai dan lunas.',
+                ]);
+            }
+
+            $oldTotal = (int) $lockedTx->total_amount;
+            $addonSubtotal = $unitPrice * $quantity;
+
+            $lockedTx->items()->create([
+                'service_id' => null,
+                'washer_id' => $lockedTx->washer_id,
+                'service_name' => $name,
+                'unit_price' => $unitPrice,
+                'quantity' => $quantity,
+                'subtotal' => $addonSubtotal,
+                'commission_amount' => 0,
+            ]);
+
+            $items = $lockedTx->items()->orderBy('id')->get();
+            $newSubtotal = (int) $items->sum('subtotal');
+            $discount = min($newSubtotal, max(0, (int) $lockedTx->discount_amount));
+            $newTotal = max(0, $newSubtotal - $discount);
+
+            $lineItems = $items->map(fn ($item): array => [
+                'id' => $item->id,
+                'service_id' => $item->service_id,
+                'washer_id' => $item->washer_id ?? $lockedTx->washer_id,
+                'service_name' => $item->service_name,
+                'unit_price' => (int) $item->unit_price,
+                'quantity' => (int) $item->quantity,
+                'subtotal' => (int) $item->subtotal,
+            ])->all();
+
+            [$allocatedItems, $newCommission] = $this->allocateDiscountsAndCommissions(
+                $lineItems,
+                $newSubtotal,
+                $discount,
+                $newTotal
+            );
+
+            foreach ($allocatedItems as $allocated) {
+                $lockedTx->items()
+                    ->whereKey($allocated['id'])
+                    ->update(['commission_amount' => $allocated['commission_amount']]);
+            }
+
+            $lockedTx->update([
+                'subtotal' => $newSubtotal,
+                'discount_amount' => $discount,
+                'total_amount' => $newTotal,
+                'washer_commission' => $newCommission,
+            ]);
+
+            activity()
+                ->performedOn($lockedTx)
+                ->causedBy($actor)
+                ->withProperties([
+                    'invoice_number' => $lockedTx->invoice_number,
+                    'addon_name' => $name,
+                    'unit_price' => $unitPrice,
+                    'quantity' => $quantity,
+                    'addon_subtotal' => $addonSubtotal,
+                    'old_total' => $oldTotal,
+                    'new_total' => $newTotal,
+                ])
+                ->log('transaction_addon_added');
+
+            return $lockedTx->fresh(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
+        });
+    }
+
     public function delete(Transaction $transaction, ?User $actor = null, ?string $reason = null): void
     {
         $cleanReason = $reason !== null ? trim($reason) : '';
@@ -489,7 +613,7 @@ class TransactionService
         $prefix = "INV-{$datePrefix}-";
 
         $invoices = Transaction::withTrashed()
-            ->where('invoice_number', 'like', $prefix . '%')
+            ->where('invoice_number', 'like', $prefix.'%')
             ->pluck('invoice_number');
 
         $max = 0;
@@ -509,7 +633,7 @@ class TransactionService
         ?string $reason
     ): void {
         if (! $allowUnpaidCompletion) {
-            throw new PaymentRequiredException($transaction ?? new Transaction());
+            throw new PaymentRequiredException($transaction ?? new Transaction);
         }
 
         if (! $actor) {

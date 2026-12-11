@@ -60,6 +60,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/transactions/{transaction}/receipt', [TransactionController::class, 'receipt'])->name('transactions.receipt');
     Route::patch('/transactions/{transaction}/status', [TransactionController::class, 'updateStatus'])->name('transactions.status');
     Route::patch('/transactions/{transaction}/pay', [TransactionController::class, 'markPaid'])->name('transactions.pay');
+    Route::post('/transactions/{transaction}/addons', [TransactionController::class, 'addAddon'])->name('transactions.addons.store');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
 
     // Services & Price Approval
