@@ -269,13 +269,19 @@ class TransactionController extends Controller
     {
         Gate::authorize('update', $transaction);
 
+        $validated = $request->validated();
+
         $this->transactionService->addCustomAddon(
             transaction: $transaction,
-            data: $request->validated(),
+            data: $validated,
             actor: $request->user()
         );
 
-        return back()->with('success', __('pos.addon_added'));
+        $message = ($validated['type'] ?? 'addon') === 'deduction'
+            ? __('pos.deduction_added')
+            : __('pos.addon_added');
+
+        return back()->with('success', $message);
     }
 
     public function destroy(Request $request, Transaction $transaction): RedirectResponse

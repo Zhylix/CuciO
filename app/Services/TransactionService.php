@@ -119,27 +119,57 @@ class TransactionService
                         ];
                     }
 
+                    $grossPositiveSubtotal = $subtotal;
+                    $totalDeductions = 0;
+
                     foreach ($data['custom_addons'] ?? [] as $addon) {
                         $addonName = isset($addon['name']) ? trim((string) $addon['name']) : '';
                         $addonPrice = max(0, (int) ($addon['price'] ?? 0));
                         $addonQty = max(1, (int) ($addon['quantity'] ?? 1));
+                        $isDeduction = ($addon['type'] ?? 'addon') === 'deduction';
 
                         if ($addonName === '' || $addonPrice <= 0) {
                             continue;
                         }
 
                         $addonSubtotal = $addonPrice * $addonQty;
-                        $subtotal += $addonSubtotal;
 
-                        $lineItems[] = [
-                            'service_id' => null,
-                            'washer_id' => $addon['washer_id'] ?? ($data['washer_id'] ?? null),
-                            'service_name' => $addonName,
-                            'unit_price' => $addonPrice,
-                            'quantity' => $addonQty,
-                            'subtotal' => $addonSubtotal,
-                        ];
+                        if ($isDeduction) {
+                            $totalDeductions += $addonSubtotal;
+                            $subtotal -= $addonSubtotal;
+
+                            $lineItems[] = [
+                                'service_id' => null,
+                                'washer_id' => $addon['washer_id'] ?? ($data['washer_id'] ?? null),
+                                'service_name' => $addonName,
+                                'is_deduction' => true,
+                                'unit_price' => -$addonPrice,
+                                'quantity' => $addonQty,
+                                'subtotal' => -$addonSubtotal,
+                            ];
+                        } else {
+                            $grossPositiveSubtotal += $addonSubtotal;
+                            $subtotal += $addonSubtotal;
+
+                            $lineItems[] = [
+                                'service_id' => null,
+                                'washer_id' => $addon['washer_id'] ?? ($data['washer_id'] ?? null),
+                                'service_name' => $addonName,
+                                'is_deduction' => false,
+                                'unit_price' => $addonPrice,
+                                'quantity' => $addonQty,
+                                'subtotal' => $addonSubtotal,
+                            ];
+                        }
                     }
+
+                    if ($totalDeductions > $grossPositiveSubtotal) {
+                        throw ValidationException::withMessages([
+                            'custom_addons' => 'Total pengurangan harga tidak boleh melebihi subtotal layanan.',
+                        ]);
+                    }
+
+                    $subtotal = max(0, $subtotal);
 
                     $discount = min($subtotal, max(0, (int) ($data['discount_amount'] ?? 0)));
                     $discountReason = isset($data['discount_reason']) ? trim((string) $data['discount_reason']) : null;
@@ -404,23 +434,25 @@ class TransactionService
 
     public function addCustomAddon(Transaction $transaction, array $data, User $actor): Transaction
     {
+        $type = ($data['type'] ?? 'addon') === 'deduction' ? 'deduction' : 'addon';
+        $isDeduction = $type === 'deduction';
         $name = isset($data['name']) ? trim((string) $data['name']) : '';
         $unitPrice = (int) ($data['price'] ?? 0);
         $quantity = max(1, (int) ($data['quantity'] ?? 1));
 
         if ($name === '') {
             throw ValidationException::withMessages([
-                'name' => 'Nama add-on wajib diisi.',
+                'name' => 'Keterangan add-on / jasa wajib diisi.',
             ]);
         }
 
         if ($unitPrice <= 0) {
             throw ValidationException::withMessages([
-                'price' => 'Harga add-on minimal Rp 1.',
+                'price' => 'Nominal harga minimal Rp 1.',
             ]);
         }
 
-        return DB::transaction(function () use ($transaction, $name, $unitPrice, $quantity, $actor): Transaction {
+        return DB::transaction(function () use ($transaction, $isDeduction, $name, $unitPrice, $quantity, $actor): Transaction {
             $lockedTx = Transaction::withTrashed()
                 ->with('items')
                 ->lockForUpdate()
@@ -428,31 +460,41 @@ class TransactionService
 
             if ($lockedTx->voided_at !== null || $lockedTx->trashed()) {
                 throw ValidationException::withMessages([
-                    'name' => 'Tidak dapat menambahkan add-on ke transaksi yang sudah dibatalkan.',
+                    'name' => 'Tidak dapat mengubah transaksi yang sudah dibatalkan.',
                 ]);
             }
 
             if ($lockedTx->wash_status === 'completed' && $lockedTx->payment_status === 'paid') {
                 throw ValidationException::withMessages([
-                    'name' => 'Tidak dapat menambahkan add-on ke transaksi yang sudah selesai dan lunas.',
+                    'name' => 'Tidak dapat mengubah transaksi yang sudah selesai dan lunas.',
                 ]);
             }
 
             $oldTotal = (int) $lockedTx->total_amount;
             $addonSubtotal = $unitPrice * $quantity;
 
+            if ($isDeduction && $addonSubtotal > $oldTotal) {
+                throw ValidationException::withMessages([
+                    'price' => 'Nominal pengurangan harga tidak boleh melebihi total transaksi saat ini.',
+                ]);
+            }
+
+            $signedUnitPrice = $isDeduction ? -$unitPrice : $unitPrice;
+            $signedSubtotal = $isDeduction ? -$addonSubtotal : $addonSubtotal;
+
             $lockedTx->items()->create([
                 'service_id' => null,
                 'washer_id' => $lockedTx->washer_id,
                 'service_name' => $name,
-                'unit_price' => $unitPrice,
+                'is_deduction' => $isDeduction,
+                'unit_price' => $signedUnitPrice,
                 'quantity' => $quantity,
-                'subtotal' => $addonSubtotal,
+                'subtotal' => $signedSubtotal,
                 'commission_amount' => 0,
             ]);
 
             $items = $lockedTx->items()->orderBy('id')->get();
-            $newSubtotal = (int) $items->sum('subtotal');
+            $newSubtotal = max(0, (int) $items->sum('subtotal'));
             $discount = min($newSubtotal, max(0, (int) $lockedTx->discount_amount));
             $newTotal = max(0, $newSubtotal - $discount);
 
@@ -461,6 +503,7 @@ class TransactionService
                 'service_id' => $item->service_id,
                 'washer_id' => $item->washer_id ?? $lockedTx->washer_id,
                 'service_name' => $item->service_name,
+                'is_deduction' => (bool) $item->is_deduction,
                 'unit_price' => (int) $item->unit_price,
                 'quantity' => (int) $item->quantity,
                 'subtotal' => (int) $item->subtotal,
@@ -491,14 +534,15 @@ class TransactionService
                 ->causedBy($actor)
                 ->withProperties([
                     'invoice_number' => $lockedTx->invoice_number,
+                    'adjustment_type' => $isDeduction ? 'deduction' : 'addon',
                     'addon_name' => $name,
-                    'unit_price' => $unitPrice,
+                    'unit_price' => $signedUnitPrice,
                     'quantity' => $quantity,
-                    'addon_subtotal' => $addonSubtotal,
+                    'addon_subtotal' => $signedSubtotal,
                     'old_total' => $oldTotal,
                     'new_total' => $newTotal,
                 ])
-                ->log('transaction_addon_added');
+                ->log($isDeduction ? 'transaction_deduction_added' : 'transaction_addon_added');
 
             return $lockedTx->fresh(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
         });
@@ -670,19 +714,32 @@ class TransactionService
             return [$lineItems, 0];
         }
 
-        // 1. Proportional discount allocation (remainder on last item so sum(net) === totalAmount)
-        $allocatedDiscount = 0;
-        foreach ($lineItems as $idx => &$item) {
-            if ($subtotal <= 0 || $discount <= 0) {
-                $itemNet = (int) $item['subtotal'];
-            } elseif ($idx === $count - 1) {
-                $itemNet = max(0, (int) $item['subtotal'] - ($discount - $allocatedDiscount));
-            } else {
-                $itemDiscount = (int) floor(((int) $item['subtotal'] / $subtotal) * $discount);
-                $allocatedDiscount += $itemDiscount;
-                $itemNet = max(0, (int) $item['subtotal'] - $itemDiscount);
+        // 1. Proportional discount allocation across positive items (deduction items stay negative with 0 discount)
+        $positiveIndices = [];
+        $positiveSubtotal = 0;
+        foreach ($lineItems as $idx => $item) {
+            if ((int) $item['subtotal'] > 0) {
+                $positiveIndices[] = $idx;
+                $positiveSubtotal += (int) $item['subtotal'];
             }
-            $item['_net_amount'] = $itemNet;
+        }
+
+        $allocatedDiscount = 0;
+        $positiveCount = count($positiveIndices);
+        foreach ($lineItems as $idx => &$item) {
+            $itemSubtotal = (int) $item['subtotal'];
+            if ($itemSubtotal <= 0 || $positiveSubtotal <= 0 || $discount <= 0) {
+                $item['_net_amount'] = $itemSubtotal;
+            } else {
+                $posInPositive = array_search($idx, $positiveIndices, true);
+                if ($posInPositive === $positiveCount - 1) {
+                    $item['_net_amount'] = max(0, $itemSubtotal - ($discount - $allocatedDiscount));
+                } else {
+                    $itemDiscount = (int) floor(($itemSubtotal / $positiveSubtotal) * $discount);
+                    $allocatedDiscount += $itemDiscount;
+                    $item['_net_amount'] = max(0, $itemSubtotal - $itemDiscount);
+                }
+            }
             $item['commission_amount'] = 0;
         }
         unset($item);
@@ -706,23 +763,31 @@ class TransactionService
             }
 
             $washerNetTotal = 0;
+            $washerPositiveIndices = [];
+            $washerPositiveNetTotal = 0;
             foreach ($indices as $idx) {
-                $washerNetTotal += $lineItems[$idx]['_net_amount'];
+                $net = (int) $lineItems[$idx]['_net_amount'];
+                $washerNetTotal += $net;
+                if ($net > 0) {
+                    $washerPositiveIndices[] = $idx;
+                    $washerPositiveNetTotal += $net;
+                }
             }
 
-            $washerCommission = $washerModel->calculateCommission($washerNetTotal);
+            $washerNetTotal = max(0, $washerNetTotal);
+            $washerCommission = $washerNetTotal > 0 ? $washerModel->calculateCommission($washerNetTotal) : 0;
             $totalCommission += $washerCommission;
 
-            // Allocate washer's commission proportionally across its items
+            // Allocate washer's commission proportionally across its positive items only
             $allocatedComm = 0;
-            $itemCountForWasher = count($indices);
-            foreach ($indices as $pos => $idx) {
-                if ($washerNetTotal <= 0 || $washerCommission <= 0) {
+            $positiveCountForWasher = count($washerPositiveIndices);
+            foreach ($washerPositiveIndices as $pos => $idx) {
+                if ($washerPositiveNetTotal <= 0 || $washerCommission <= 0) {
                     $lineItems[$idx]['commission_amount'] = 0;
-                } elseif ($pos === $itemCountForWasher - 1) {
+                } elseif ($pos === $positiveCountForWasher - 1) {
                     $lineItems[$idx]['commission_amount'] = max(0, $washerCommission - $allocatedComm);
                 } else {
-                    $part = (int) floor(($lineItems[$idx]['_net_amount'] / $washerNetTotal) * $washerCommission);
+                    $part = (int) floor(($lineItems[$idx]['_net_amount'] / $washerPositiveNetTotal) * $washerCommission);
                     $allocatedComm += $part;
                     $lineItems[$idx]['commission_amount'] = $part;
                 }

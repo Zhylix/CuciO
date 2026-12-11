@@ -46,6 +46,7 @@ class StoreTransactionRequest extends FormRequest
                 }
 
                 $normalizedAddons[] = [
+                    'type' => ($row['type'] ?? 'addon') === 'deduction' ? 'deduction' : 'addon',
                     'name' => $name,
                     'price' => $parsedPrice,
                     'quantity' => isset($row['quantity']) && $row['quantity'] !== '' ? (int) $row['quantity'] : 1,
@@ -93,6 +94,7 @@ class StoreTransactionRequest extends FormRequest
             'items.*.washer_id' => ['nullable', Rule::exists('washers', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:50'],
             'custom_addons' => ['nullable', 'array', 'max:50'],
+            'custom_addons.*.type' => ['nullable', 'string', Rule::in(['addon', 'deduction'])],
             'custom_addons.*.name' => ['required', 'string', 'max:150'],
             'custom_addons.*.price' => ['required', 'integer', 'min:1', 'max:100000000'],
             'custom_addons.*.quantity' => ['nullable', 'integer', 'min:1', 'max:50'],
@@ -108,7 +110,10 @@ class StoreTransactionRequest extends FormRequest
             }
 
             $customAddons = $this->input('custom_addons', []);
-            if (is_array($customAddons) && count($customAddons) > 0) {
+            $hasPositiveAddon = is_array($customAddons) && collect($customAddons)->contains(
+                fn ($row): bool => is_array($row) && ($row['type'] ?? 'addon') !== 'deduction'
+            );
+            if ($hasPositiveAddon) {
                 return;
             }
 

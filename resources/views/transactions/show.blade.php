@@ -51,11 +51,16 @@
                 </thead>
                 <tbody>
                     @foreach($transaction->items as $item)
-                        <tr>
-                            <td class="font-medium text-slate-900">{{ $item->service_name }}</td>
-                            <td class="text-right tabular-nums">{{ \App\Support\Currency::idr($item->unit_price) }}</td>
+                        <tr class="{{ $item->is_deduction ? 'bg-rose-50/40' : '' }}">
+                            <td class="font-medium {{ $item->is_deduction ? 'text-rose-700' : 'text-slate-900' }}">
+                                <span>{{ $item->service_name }}</span>
+                                @if($item->is_deduction)
+                                    <span class="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-700">{{ __('pos.deduction_badge') }}</span>
+                                @endif
+                            </td>
+                            <td class="text-right tabular-nums {{ $item->is_deduction ? 'text-rose-700' : '' }}">{{ \App\Support\Currency::idr($item->unit_price) }}</td>
                             <td class="text-right tabular-nums">{{ $item->quantity }}</td>
-                            <td class="text-right font-semibold text-slate-900 tabular-nums">{{ \App\Support\Currency::idr($item->subtotal) }}</td>
+                            <td class="text-right font-semibold tabular-nums {{ $item->is_deduction ? 'text-rose-700' : 'text-slate-900' }}">{{ \App\Support\Currency::idr($item->subtotal) }}</td>
                         </tr>
                     @endforeach
                 </tbody>

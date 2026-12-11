@@ -4,6 +4,7 @@ namespace App\Http\Requests\Transaction;
 
 use App\Http\Requests\Concerns\ParsesRupiahInput;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreTransactionAddonRequest extends FormRequest
 {
@@ -23,6 +24,10 @@ class StoreTransactionAddonRequest extends FormRequest
                 'name' => trim($this->input('name')),
             ]);
         }
+
+        $this->merge([
+            'type' => $this->input('type') === 'deduction' ? 'deduction' : 'addon',
+        ]);
     }
 
     /**
@@ -31,6 +36,7 @@ class StoreTransactionAddonRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'type' => ['required', 'string', Rule::in(['addon', 'deduction'])],
             'name' => ['required', 'string', 'max:150'],
             'price' => ['required', 'integer', 'min:1', 'max:100000000'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:50'],
@@ -43,12 +49,12 @@ class StoreTransactionAddonRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'name.required' => 'Nama add-on wajib diisi.',
-            'price.required' => 'Harga add-on wajib diisi.',
-            'price.integer' => 'Harga add-on harus berupa angka bulat.',
-            'price.min' => 'Harga add-on minimal Rp 1.',
-            'quantity.integer' => 'Jumlah add-on harus berupa angka bulat.',
-            'quantity.min' => 'Jumlah add-on minimal 1.',
+            'name.required' => 'Keterangan add-on / jasa wajib diisi.',
+            'price.required' => 'Nominal harga wajib diisi.',
+            'price.integer' => 'Nominal harga harus berupa angka bulat.',
+            'price.min' => 'Nominal harga minimal Rp 1.',
+            'quantity.integer' => 'Jumlah harus berupa angka bulat.',
+            'quantity.min' => 'Jumlah minimal 1.',
         ];
     }
 }

@@ -15,6 +15,7 @@ class TransactionItem extends Model
         'service_id',
         'washer_id',
         'service_name',
+        'is_deduction',
         'unit_price',
         'quantity',
         'subtotal',
@@ -24,6 +25,7 @@ class TransactionItem extends Model
     protected function casts(): array
     {
         return [
+            'is_deduction' => 'boolean',
             'unit_price' => 'integer',
             'quantity' => 'integer',
             'subtotal' => 'integer',
