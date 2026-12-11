@@ -13,6 +13,7 @@ use App\Services\ReportService;
 use App\Services\SalesReportService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 class SheetsSyncService
@@ -91,26 +92,6 @@ class SheetsSyncService
                 'status' => $this->client->isEnabled() ? 'success' : 'skipped',
                 'finished_at' => now(),
             ]);
-
-            if ($model instanceof Expense) {
-                $this->syncExpenses($jobName);
-                $this->syncExpenseSummary($jobName);
-            }
-
-            if ($model instanceof Transaction && $action === 'upsert') {
-                $this->syncIncomeDetail($jobName);
-
-                if ($model->payment_status === 'paid') {
-                    $this->syncSalesTabs($jobName);
-                }
-            }
-
-            if ($model instanceof Transaction && $action === 'delete' && $model->trashed()) {
-                $this->syncIncome($jobName);
-                $this->syncIncomeDetail($jobName);
-                $this->syncMonthlySummary($jobName);
-                $this->syncSalesTabs($jobName);
-            }
         } catch (Throwable $e) {
             $log->update([
                 'status' => 'failed',
@@ -119,6 +100,28 @@ class SheetsSyncService
             ]);
 
             throw $e;
+        }
+
+        // Sync derived summary/detail tabs after the primary row succeeds so a rate limit
+        // on secondary tabs does not mark the primary Income/Expenses row as failed.
+        if ($model instanceof Expense) {
+            $this->syncExpenses($jobName);
+            $this->syncExpenseSummary($jobName);
+        }
+
+        if ($model instanceof Transaction && $action === 'upsert') {
+            $this->syncIncomeDetail($jobName);
+
+            if ($model->payment_status === 'paid' && Cache::add('sheets:sales_tabs_throttle', true, 60)) {
+                $this->syncSalesTabs($jobName);
+            }
+        }
+
+        if ($model instanceof Transaction && $action === 'delete' && $model->trashed()) {
+            $this->syncIncome($jobName);
+            $this->syncIncomeDetail($jobName);
+            $this->syncMonthlySummary($jobName);
+            $this->syncSalesTabs($jobName);
         }
     }
 

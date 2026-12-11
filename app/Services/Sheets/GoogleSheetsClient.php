@@ -3,6 +3,7 @@
 namespace App\Services\Sheets;
 
 use Google\Auth\Credentials\ServiceAccountCredentials;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -12,6 +13,11 @@ class GoogleSheetsClient implements SheetsClientInterface
     private const BASE_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
 
     private const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+
+    private const MAX_RATE_LIMIT_RETRIES = 3;
+
+    /** @var array<int, int> */
+    private const RETRY_DELAYS_SECONDS = [2, 5, 10];
 
     /** @var array<string, int>|null */
     private ?array $sheetIdsCache = null;
@@ -68,11 +74,11 @@ class GoogleSheetsClient implements SheetsClientInterface
             ],
         ], $missing);
 
-        $response = Http::withToken($this->accessToken())
+        $response = $this->sendWithRetry(fn (): Response => Http::withToken($this->accessToken())
             ->timeout(20)
             ->post(self::BASE_URL."/{$this->spreadsheetId()}:batchUpdate", [
                 'requests' => $requests,
-            ]);
+            ]));
 
         if ($response->failed()) {
             throw new RuntimeException('Failed to create Google Sheet tabs: '.$response->body());
@@ -93,10 +99,10 @@ class GoogleSheetsClient implements SheetsClientInterface
         $clearRange = $this->formatRange($tabName, 'A:Z');
         $encodedClearRange = rawurlencode($clearRange);
 
-        $clearResponse = Http::withToken($token)
+        $clearResponse = $this->sendWithRetry(fn (): Response => Http::withToken($token)
             ->timeout(20)
             ->withBody('{}', 'application/json')
-            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedClearRange}:clear");
+            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedClearRange}:clear"));
 
         if ($clearResponse->failed()) {
             throw new RuntimeException("Failed to clear tab [{$tabName}]: ".$clearResponse->body());
@@ -109,19 +115,23 @@ class GoogleSheetsClient implements SheetsClientInterface
         $writeRange = $this->formatRange($tabName, 'A1');
         $encodedWriteRange = rawurlencode($writeRange);
 
-        $updateResponse = Http::withToken($token)
+        $updateResponse = $this->sendWithRetry(fn (): Response => Http::withToken($token)
             ->timeout(30)
             ->put(self::BASE_URL."/{$spreadsheetId}/values/{$encodedWriteRange}?valueInputOption=USER_ENTERED", [
                 'range' => $writeRange,
                 'majorDimension' => 'ROWS',
                 'values' => $rows,
-            ]);
+            ]));
 
         if ($updateResponse->failed()) {
             throw new RuntimeException("Failed to write tab [{$tabName}]: ".$updateResponse->body());
         }
 
-        $this->formatTab($tabName, $rows[0] ?? [], count($rows));
+        $formatCacheKey = 'google_sheets_formatted_'.md5($spreadsheetId.':'.$tabName);
+        if (! Cache::has($formatCacheKey)) {
+            $this->formatTab($tabName, $rows[0] ?? [], count($rows));
+            Cache::put($formatCacheKey, true, now()->addHours(12));
+        }
     }
 
     public function appendRow(string $tabName, array $row): ?int
@@ -130,13 +140,13 @@ class GoogleSheetsClient implements SheetsClientInterface
         $appendRange = $this->formatRange($tabName, 'A1');
         $encodedRange = rawurlencode($appendRange);
 
-        $response = Http::withToken($this->accessToken())
+        $response = $this->sendWithRetry(fn (): Response => Http::withToken($this->accessToken())
             ->timeout(20)
             ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS", [
                 'range' => $appendRange,
                 'majorDimension' => 'ROWS',
                 'values' => [$row],
-            ]);
+            ]));
 
         if ($response->failed()) {
             throw new RuntimeException("Failed to append row to [{$tabName}]: ".$response->body());
@@ -156,13 +166,13 @@ class GoogleSheetsClient implements SheetsClientInterface
         $range = $this->formatRange($tabName, "A{$rowNumber}");
         $encodedRange = rawurlencode($range);
 
-        $response = Http::withToken($this->accessToken())
+        $response = $this->sendWithRetry(fn (): Response => Http::withToken($this->accessToken())
             ->timeout(20)
             ->put(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}?valueInputOption=USER_ENTERED", [
                 'range' => $range,
                 'majorDimension' => 'ROWS',
                 'values' => [$row],
-            ]);
+            ]));
 
         if ($response->failed()) {
             throw new RuntimeException("Failed to update row {$rowNumber} in [{$tabName}]: ".$response->body());
@@ -174,13 +184,40 @@ class GoogleSheetsClient implements SheetsClientInterface
         $spreadsheetId = $this->spreadsheetId();
         $encodedRange = rawurlencode($this->formatRange($tabName, "A{$rowNumber}:Z{$rowNumber}"));
 
-        $response = Http::withToken($this->accessToken())
+        $response = $this->sendWithRetry(fn (): Response => Http::withToken($this->accessToken())
             ->timeout(20)
             ->withBody('{}', 'application/json')
-            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}:clear");
+            ->post(self::BASE_URL."/{$spreadsheetId}/values/{$encodedRange}:clear"));
 
         if ($response->failed()) {
             throw new RuntimeException("Failed to clear row {$rowNumber} in [{$tabName}]: ".$response->body());
+        }
+    }
+
+    /**
+     * Retry transient Google Sheets API rate-limit (429) and service-unavailable (503) responses.
+     *
+     * @param  callable(): Response  $request
+     */
+    private function sendWithRetry(callable $request): Response
+    {
+        $attempt = 0;
+
+        while (true) {
+            $response = $request();
+            $status = $response->status();
+
+            if (! in_array($status, [429, 503], true) || $attempt >= self::MAX_RATE_LIMIT_RETRIES) {
+                return $response;
+            }
+
+            $retryAfter = (int) $response->header('Retry-After');
+            $delay = $retryAfter > 0
+                ? min(15, $retryAfter)
+                : (self::RETRY_DELAYS_SECONDS[$attempt] ?? 10);
+
+            sleep($delay);
+            $attempt++;
         }
     }
 
