@@ -83,6 +83,7 @@ class TransactionController extends Controller
                     });
             })
             ->orderBy('transaction_at')
+            ->orderBy('id')
             ->get();
 
         $idempotencyKey = Str::uuid()->toString();

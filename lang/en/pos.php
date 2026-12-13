@@ -59,6 +59,7 @@ return [
     'status_updated' => 'Wash status updated successfully.',
     'payment_updated' => 'Payment status updated successfully.',
     'queue_board' => 'Active Wash Queue',
+    'queue_number' => 'Queue #',
     'delete_queue' => 'Delete Queue',
     'queue_deleted' => 'Queue item deleted and transaction voided.',
     'delete_queue_modal_title' => 'Delete Queue Item',

@@ -461,12 +461,6 @@
         <div class="space-y-3">
             @forelse($activeQueue as $tx)
                 @php
-                    $nextStatus = match($tx->wash_status) {
-                        'waiting' => 'washing',
-                        'washing' => 'ready',
-                        'ready' => 'completed',
-                        default => 'completed',
-                    };
                     $washVariant = match($tx->wash_status) {
                         'waiting' => 'neutral',
                         'washing' => 'info',
@@ -474,16 +468,25 @@
                         'completed' => 'success',
                         default => 'neutral',
                     };
+                    $txDisplayName = $tx->plate_number && $tx->plate_number !== '-'
+                        ? $tx->plate_number
+                        : ($tx->vehicleType?->name ?? $tx->invoice_number);
                     $isCompletedUnpaid = $tx->wash_status === 'completed' && $tx->payment_status === 'unpaid';
-                    $requiresPaymentModal = $nextStatus === 'completed' && $tx->payment_status === 'unpaid';
+                    $requiresPaymentModal = $tx->payment_status === 'unpaid';
                     $formattedTotal = \App\Support\Currency::idr($tx->total_amount);
                 @endphp
                 <div class="rounded-xl border {{ $isCompletedUnpaid ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-white' }} p-3.5 space-y-2.5 transition">
                     <div class="flex items-center justify-between gap-2">
-                        <a href="{{ route('transactions.show', $tx) }}" class="font-bold font-mono text-sm text-brand-700 hover:text-brand-800 hover:underline">
-                            {{ $tx->plate_number && $tx->plate_number !== '-' ? $tx->plate_number : ($tx->vehicleType?->name ?? $tx->invoice_number) }}
-                        </a>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-900 px-1.5 font-mono text-xs font-bold text-white tabular-nums shrink-0"
+                                  aria-label="{{ __('pos.queue_number') }} {{ $loop->iteration }}">
+                                #{{ $loop->iteration }}
+                            </span>
+                            <a href="{{ route('transactions.show', $tx) }}" class="font-bold font-mono text-sm text-brand-700 hover:text-brand-800 hover:underline truncate">
+                                {{ $txDisplayName }}
+                            </a>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
                             @if($isCompletedUnpaid)
                                 <x-badge variant="danger" size="sm">
                                     {{ __('pos.unpaid_completed_badge') }}
@@ -586,22 +589,22 @@
                                               size="xs"
                                               class="py-1.5"
                                               @click="openUnpaidModal({
-                                                  plate: @js($tx->plate_number),
+                                                  plate: @js($txDisplayName),
                                                   invoice: @js($tx->invoice_number),
                                                   amount: @js($formattedTotal),
                                                   payUrl: @js(route('transactions.pay', $tx)),
                                                   statusUrl: @js(route('transactions.status', $tx)),
                                                   canOverride: @js(auth()->user()->can('completeUnpaid', $tx))
                                               })">
-                                        &rarr; {{ __('pos.wash_statuses.' . $nextStatus) }}
+                                        {{ __('pos.wash_statuses.completed') }}
                                     </x-button>
                                 @else
                                     <form action="{{ route('transactions.status', $tx) }}" method="POST">
                                         @csrf
                                         @method('PATCH')
-                                        <input type="hidden" name="wash_status" value="{{ $nextStatus }}">
+                                        <input type="hidden" name="wash_status" value="completed">
                                         <x-button type="submit" variant="primary" size="xs" class="py-1.5">
-                                            &rarr; {{ __('pos.wash_statuses.' . $nextStatus) }}
+                                            {{ __('pos.wash_statuses.completed') }}
                                         </x-button>
                                     </form>
                                 @endif

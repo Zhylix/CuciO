@@ -59,6 +59,7 @@ return [
     'status_updated' => 'Status cuci berhasil diperbarui.',
     'payment_updated' => 'Status pembayaran berhasil diperbarui.',
     'queue_board' => 'Antrean Cuci Aktif',
+    'queue_number' => 'No. Antrean',
     'delete_queue' => 'Hapus Antrean',
     'queue_deleted' => 'Antrean berhasil dihapus dan transaksi dibatalkan.',
     'delete_queue_modal_title' => 'Hapus Antrean',
