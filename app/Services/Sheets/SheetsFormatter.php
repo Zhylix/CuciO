@@ -244,12 +244,12 @@ class SheetsFormatter
 
     public function formatExpenseCategorySummaryRows(Collection $rows): array
     {
-        $formatted = $rows->map(fn (array $row) => [
+        $formatted = $rows->map(fn (array $row) => $this->sanitizeRow([
             $row['code'],
             $row['name'],
             (int) $row['count'],
             (int) $row['subtotal'],
-        ])->values()->all();
+        ]))->values()->all();
 
         if ($formatted !== []) {
             $formatted[] = [

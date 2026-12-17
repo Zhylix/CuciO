@@ -34,11 +34,11 @@ class GoogleSheetsClient implements SheetsClientInterface
         $spreadsheetId = $this->spreadsheetId();
         $token = $this->accessToken();
 
-        $response = Http::withToken($token)
+        $response = $this->sendWithRetry(fn (): Response => Http::withToken($token)
             ->timeout(20)
             ->get(self::BASE_URL."/{$spreadsheetId}", [
                 'fields' => 'properties.title,sheets.properties.title',
-            ]);
+            ]));
 
         if ($response->failed()) {
             throw new RuntimeException('Google Sheets API error: '.$response->body());
@@ -127,15 +127,20 @@ class GoogleSheetsClient implements SheetsClientInterface
             throw new RuntimeException("Failed to write tab [{$tabName}]: ".$updateResponse->body());
         }
 
-        $formatCacheKey = 'google_sheets_formatted_'.md5($spreadsheetId.':'.$tabName);
-        if (! Cache::has($formatCacheKey)) {
-            $this->formatTab($tabName, $rows[0] ?? [], count($rows));
-            Cache::put($formatCacheKey, true, now()->addHours(12));
+        $formatCacheKey = 'google_sheets_formatted_layout_'.md5($spreadsheetId.':'.$tabName);
+        $layoutHash = $this->computeFormatLayoutHash($rows);
+        if (Cache::get($formatCacheKey) !== $layoutHash) {
+            $this->formatTab($tabName, $rows);
+            Cache::put($formatCacheKey, $layoutHash, now()->addHours(12));
         }
     }
 
     public function appendRow(string $tabName, array $row): ?int
     {
+        if ($this->resolveSheetId($tabName) === null) {
+            $this->ensureTabsExist([$tabName]);
+        }
+
         $spreadsheetId = $this->spreadsheetId();
         $appendRange = $this->formatRange($tabName, 'A1');
         $encodedRange = rawurlencode($appendRange);
@@ -162,6 +167,10 @@ class GoogleSheetsClient implements SheetsClientInterface
 
     public function updateRow(string $tabName, int $rowNumber, array $row): void
     {
+        if ($this->resolveSheetId($tabName) === null) {
+            $this->ensureTabsExist([$tabName]);
+        }
+
         $spreadsheetId = $this->spreadsheetId();
         $range = $this->formatRange($tabName, "A{$rowNumber}");
         $encodedRange = rawurlencode($range);
@@ -268,12 +277,14 @@ class GoogleSheetsClient implements SheetsClientInterface
     }
 
     /**
-     * Apply header styling, freeze row 1, currency formatting, and column auto-resize.
+     * Apply header styling, freeze row 1, currency formatting, subtotal highlights, and column auto-resize.
      *
-     * @param  array<int, scalar|null>  $headers
+     * @param  array<int, array<int, scalar|null>>  $rows
      */
-    private function formatTab(string $tabName, array $headers, int $rowCount): void
+    private function formatTab(string $tabName, array $rows): void
     {
+        $headers = $rows[0] ?? [];
+        $rowCount = count($rows);
         $colCount = count($headers);
         if ($colCount === 0) {
             return;
@@ -302,7 +313,7 @@ class GoogleSheetsClient implements SheetsClientInterface
                         'startIndex' => 0,
                         'endIndex' => 1,
                     ],
-                    'properties' => ['pixelSize' => 34],
+                    'properties' => ['pixelSize' => 38],
                     'fields' => 'pixelSize',
                 ],
             ],
@@ -324,7 +335,7 @@ class GoogleSheetsClient implements SheetsClientInterface
                                 'fontSize' => 10,
                             ],
                             'verticalAlignment' => 'MIDDLE',
-                            'wrapStrategy' => 'WRAP',
+                            'wrapStrategy' => 'OVERFLOW_CELL',
                             'padding' => ['top' => 8, 'bottom' => 8, 'left' => 10, 'right' => 10],
                         ],
                     ],
@@ -347,10 +358,11 @@ class GoogleSheetsClient implements SheetsClientInterface
                         'userEnteredFormat' => [
                             'backgroundColor' => ['red' => 1.0, 'green' => 1.0, 'blue' => 1.0],
                             'verticalAlignment' => 'MIDDLE',
-                            'wrapStrategy' => 'WRAP',
+                            'wrapStrategy' => 'CLIP',
                             'padding' => ['top' => 6, 'bottom' => 6, 'left' => 10, 'right' => 10],
                             'textFormat' => [
                                 'foregroundColor' => ['red' => 0.059, 'green' => 0.090, 'blue' => 0.165],
+                                'bold' => false,
                                 'fontSize' => 10,
                             ],
                         ],
@@ -358,6 +370,38 @@ class GoogleSheetsClient implements SheetsClientInterface
                     'fields' => 'userEnteredFormat(backgroundColor,verticalAlignment,wrapStrategy,padding,textFormat)',
                 ],
             ];
+
+            foreach ($this->detectSummaryRows($rows) as $rowIdx => $kind) {
+                $bgColor = match ($kind) {
+                    'daily' => ['red' => 0.945, 'green' => 0.961, 'blue' => 0.976],
+                    'weekly' => ['red' => 0.878, 'green' => 0.949, 'blue' => 0.996],
+                    'monthly' => ['red' => 0.996, 'green' => 0.953, 'blue' => 0.780],
+                    default => ['red' => 0.886, 'green' => 0.910, 'blue' => 0.941],
+                };
+
+                $requests[] = [
+                    'repeatCell' => [
+                        'range' => [
+                            'sheetId' => $sheetId,
+                            'startRowIndex' => $rowIdx,
+                            'endRowIndex' => $rowIdx + 1,
+                            'startColumnIndex' => 0,
+                            'endColumnIndex' => $colCount,
+                        ],
+                        'cell' => [
+                            'userEnteredFormat' => [
+                                'backgroundColor' => $bgColor,
+                                'textFormat' => [
+                                    'foregroundColor' => ['red' => 0.059, 'green' => 0.090, 'blue' => 0.165],
+                                    'bold' => true,
+                                    'fontSize' => 10,
+                                ],
+                            ],
+                        ],
+                        'fields' => 'userEnteredFormat(backgroundColor,textFormat)',
+                    ],
+                ];
+            }
 
             foreach ($headers as $colIdx => $header) {
                 $headerStr = (string) $header;
@@ -383,7 +427,7 @@ class GoogleSheetsClient implements SheetsClientInterface
                             'fields' => 'userEnteredFormat(numberFormat,horizontalAlignment)',
                         ],
                     ];
-                } elseif (in_array($headerStr, ['ID', 'Quantity', 'Current Stock', 'Minimum Stock', 'Paid Transactions'], true)) {
+                } elseif (in_array($headerStr, ['ID', 'Quantity', 'Current Stock', 'Minimum Stock', 'Paid Transactions', 'Item Count', 'Jumlah Transaksi'], true)) {
                     $requests[] = [
                         'repeatCell' => [
                             'range' => [
@@ -439,11 +483,11 @@ class GoogleSheetsClient implements SheetsClientInterface
             ],
         ];
 
-        $response = Http::withToken($this->accessToken())
+        $response = $this->sendWithRetry(fn (): Response => Http::withToken($this->accessToken())
             ->timeout(20)
             ->post(self::BASE_URL."/{$this->spreadsheetId()}:batchUpdate", [
                 'requests' => $requests,
-            ]);
+            ]));
 
         if ($response->failed()) {
             throw new RuntimeException("Failed to format tab [{$tabName}]: ".$response->body());
@@ -460,11 +504,11 @@ class GoogleSheetsClient implements SheetsClientInterface
         }
 
         if ($this->sheetIdsCache === null || ! array_key_exists($tabName, $this->sheetIdsCache)) {
-            $response = Http::withToken($this->accessToken())
+            $response = $this->sendWithRetry(fn (): Response => Http::withToken($this->accessToken())
                 ->timeout(20)
                 ->get(self::BASE_URL."/{$this->spreadsheetId()}", [
                     'fields' => 'sheets.properties(sheetId,title)',
-                ]);
+                ]));
 
             if ($response->failed()) {
                 return null;
@@ -489,5 +533,66 @@ class GoogleSheetsClient implements SheetsClientInterface
     private function sheetIdsCacheKey(): string
     {
         return 'google_sheets_tab_ids_'.md5($this->spreadsheetId());
+    }
+
+    /**
+     * @param  array<int, array<int, scalar|null>>  $rows
+     */
+    private function computeFormatLayoutHash(array $rows): string
+    {
+        $headers = $rows[0] ?? [];
+
+        return md5(json_encode([
+            count($rows),
+            count($headers),
+            $this->detectSummaryRows($rows),
+        ]) ?: '');
+    }
+
+    /**
+     * Detect subtotal/total rows so they can be visually highlighted.
+     *
+     * @param  array<int, array<int, scalar|null>>  $rows
+     * @return array<int, string> Map of 0-based row index => 'daily'|'weekly'|'monthly'|'total'
+     */
+    private function detectSummaryRows(array $rows): array
+    {
+        $summary = [];
+        $count = count($rows);
+
+        for ($i = 1; $i < $count; $i++) {
+            $row = $rows[$i];
+            $labels = [
+                trim((string) ($row[0] ?? '')),
+                trim((string) ($row[1] ?? '')),
+                trim((string) ($row[2] ?? '')),
+                trim((string) ($row[3] ?? '')),
+            ];
+
+            foreach ($labels as $label) {
+                if ($label === '') {
+                    continue;
+                }
+
+                if (str_starts_with($label, 'SUBTOTAL HARIAN')) {
+                    $summary[$i] = 'daily';
+                    break;
+                }
+                if (str_starts_with($label, 'SUBTOTAL MINGGUAN')) {
+                    $summary[$i] = 'weekly';
+                    break;
+                }
+                if (str_starts_with($label, 'SUBTOTAL BULANAN')) {
+                    $summary[$i] = 'monthly';
+                    break;
+                }
+                if ($label === 'GRAND TOTAL' || $label === 'TOTAL' || str_starts_with($label, 'TOTAL (') || $label === 'SUBTOTAL PER CATEGORY') {
+                    $summary[$i] = 'total';
+                    break;
+                }
+            }
+        }
+
+        return $summary;
     }
 }

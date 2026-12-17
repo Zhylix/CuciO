@@ -65,7 +65,7 @@ class SyncStatusController extends Controller
         }
 
         if (! config('sheets.immediate', false)) {
-            SyncSheetsSummaryJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
+            RebuildSheetsJob::dispatch()->onQueue((string) config('sheets.queue', 'sheets'));
 
             return back()->with('success', __('app.sync_dispatched'));
         }

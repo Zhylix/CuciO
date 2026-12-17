@@ -310,4 +310,72 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertCount(1, $replacedTabs['Income Detail']);
         $this->assertArrayHasKey('Monthly Summary', $replacedTabs);
     }
+
+    public function test_income_and_income_detail_group_with_daily_weekly_monthly_and_grand_subtotals(): void
+    {
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $createTx = function (string $invoice, int $amount, string $dateTime) use ($owner): Transaction {
+            return Transaction::withoutEvents(fn () => Transaction::create([
+                'invoice_number' => $invoice,
+                'plate_number' => 'B 1234 TST',
+                'cashier_id' => $owner->id,
+                'wash_status' => 'completed',
+                'payment_status' => 'paid',
+                'payment_method' => 'cash',
+                'subtotal' => $amount,
+                'discount_amount' => 0,
+                'total_amount' => $amount,
+                'washer_commission' => 0,
+                'transaction_at' => \Carbon\Carbon::parse($dateTime, 'Asia/Jakarta'),
+            ]));
+        };
+
+        $tx1 = $createTx('INV-20261214-0001', 20000, '2026-12-14 10:00:00'); // Week 2026-12-14..20
+        $tx2 = $createTx('INV-20261214-0002', 30000, '2026-12-14 14:00:00'); // Same day
+        $tx3 = $createTx('INV-20261215-0001', 50000, '2026-12-15 09:00:00'); // Next day, same week
+        $tx4 = $createTx('INV-20261221-0001', 40000, '2026-12-21 11:00:00'); // Next week, same month
+
+        $captured = [];
+        $fakeClient = \Mockery::mock(SheetsClientInterface::class);
+        $fakeClient->shouldReceive('isEnabled')->andReturn(true);
+        $fakeClient->shouldReceive('replaceTab')->andReturnUsing(function (string $tabName, array $rows) use (&$captured): void {
+            $captured[$tabName] = $rows;
+        });
+
+        $this->app->instance(SheetsClientInterface::class, $fakeClient);
+        $service = app(SheetsSyncService::class);
+        $service->syncIncome();
+        $service->syncIncomeDetail();
+
+        $income = $captured['Income'] ?? [];
+        // Row 0: header, Row 1-2: Dec 14 tx, Row 3: Daily Dec 14, Row 4: Dec 15 tx, Row 5: Daily Dec 15,
+        // Row 6: Weekly Dec 14-20, Row 7: Dec 21 tx, Row 8: Daily Dec 21, Row 9: Weekly Dec 21-27,
+        // Row 10: Monthly 2026-12, Row 11: GRAND TOTAL
+        $this->assertSame(['SUBTOTAL HARIAN (2026-12-14)', '2 transaksi', '', 50000], $income[3] ?? null);
+        $this->assertSame(['SUBTOTAL HARIAN (2026-12-15)', '1 transaksi', '', 50000], $income[5] ?? null);
+        $this->assertSame(['SUBTOTAL MINGGUAN (2026-12-14 s/d 2026-12-20)', '3 transaksi', '', 100000], $income[6] ?? null);
+        $this->assertSame(['SUBTOTAL HARIAN (2026-12-21)', '1 transaksi', '', 40000], $income[8] ?? null);
+        $this->assertSame(['SUBTOTAL MINGGUAN (2026-12-21 s/d 2026-12-27)', '1 transaksi', '', 40000], $income[9] ?? null);
+        $this->assertSame(['SUBTOTAL BULANAN (2026-12)', '4 transaksi', '', 140000], $income[10] ?? null);
+        $this->assertSame(['GRAND TOTAL', '4 transaksi', '', 140000], $income[11] ?? null);
+
+        // Verify sheet_row_id points to actual 1-based row numbers in Income tab
+        $this->assertSame(2, $tx1->fresh()->sheet_row_id);
+        $this->assertSame(3, $tx2->fresh()->sheet_row_id);
+        $this->assertSame(5, $tx3->fresh()->sheet_row_id);
+        $this->assertSame(8, $tx4->fresh()->sheet_row_id);
+
+        // Verify Income Detail has matching subtotals in columns B, C, L..O
+        $detail = $captured['Income Detail'] ?? [];
+        $this->assertSame('SUBTOTAL HARIAN (2026-12-14)', $detail[3][1] ?? null);
+        $this->assertSame(50000, $detail[3][13] ?? null);
+        $this->assertSame('SUBTOTAL MINGGUAN (2026-12-14 s/d 2026-12-20)', $detail[6][1] ?? null);
+        $this->assertSame(100000, $detail[6][13] ?? null);
+        $this->assertSame('SUBTOTAL BULANAN (2026-12)', $detail[10][1] ?? null);
+        $this->assertSame(140000, $detail[10][13] ?? null);
+        $this->assertSame('GRAND TOTAL', $detail[11][1] ?? null);
+        $this->assertSame(140000, $detail[11][13] ?? null);
+    }
 }

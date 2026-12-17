@@ -34,7 +34,8 @@ trait DispatchesSheetSync
 
             $jobClass::dispatch()
                 ->delay($delay)
-                ->onQueue($queue);
+                ->onQueue($queue)
+                ->afterCommit();
         } catch (Throwable $e) {
             $this->logDispatchFailure($jobClass, $tabName, $e);
         }
@@ -67,7 +68,8 @@ trait DispatchesSheetSync
 
             $jobClass::dispatch($model::class, (int) $model->getKey(), $action)
                 ->delay($delay)
-                ->onQueue($queue);
+                ->onQueue($queue)
+                ->afterCommit();
         } catch (Throwable $e) {
             $this->logDispatchFailure($jobClass, $tabName, $e);
         }

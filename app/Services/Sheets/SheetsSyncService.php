@@ -2,6 +2,7 @@
 
 namespace App\Services\Sheets;
 
+use App\Jobs\Sheets\SyncSheetsSummaryJob;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\InventoryItem;
@@ -110,10 +111,18 @@ class SheetsSyncService
         }
 
         if ($model instanceof Transaction && $action === 'upsert') {
+            $this->syncIncome($jobName);
             $this->syncIncomeDetail($jobName);
 
-            if ($model->payment_status === 'paid' && Cache::add('sheets:sales_tabs_throttle', true, 60)) {
-                $this->syncSalesTabs($jobName);
+            if ($model->payment_status === 'paid') {
+                if (config('sheets.immediate', false) || Cache::add('sheets:sales_tabs_throttle', true, 60)) {
+                    $this->syncMonthlySummary($jobName);
+                    $this->syncSalesTabs($jobName);
+                } else {
+                    SyncSheetsSummaryJob::dispatch()
+                        ->delay(now()->addSeconds(65))
+                        ->onQueue((string) config('sheets.queue', 'sheets'));
+                }
             }
         }
 
@@ -128,17 +137,7 @@ class SheetsSyncService
     public function syncIncome(string $jobName = 'SyncIncomeSheetJob'): int
     {
         $tabName = config('sheets.tabs.income', 'Income');
-        $rows = [$this->formatter->headersFor('income')];
-        $rowIndex = 2;
-
-        Transaction::with(['items', 'customer', 'vehicleType', 'washer', 'cashier'])
-            ->orderBy('transaction_at')
-            ->chunk(200, function ($chunk) use (&$rows, &$rowIndex): void {
-                foreach ($chunk as $tx) {
-                    $rows[] = $this->formatter->formatIncome($tx);
-                    $tx->forceFill(['sheet_row_id' => $rowIndex++])->saveQuietly();
-                }
-            });
+        $rows = $this->buildGroupedIncomeRows(detailed: false, updateSheetRowIds: true);
 
         return $this->executeAndLog($jobName, $tabName, 'replace', $rows);
     }
@@ -146,17 +145,136 @@ class SheetsSyncService
     public function syncIncomeDetail(string $jobName = 'SyncIncomeDetailSheetJob'): int
     {
         $tabName = config('sheets.tabs.income_detail', 'Income Detail');
-        $rows = [$this->formatter->headersFor('income_detail')];
-
-        Transaction::with(['items', 'customer', 'vehicleType', 'washer', 'cashier'])
-            ->orderBy('transaction_at')
-            ->chunk(200, function ($chunk) use (&$rows): void {
-                foreach ($chunk as $tx) {
-                    $rows[] = $this->formatter->formatIncomeDetail($tx);
-                }
-            });
+        $rows = $this->buildGroupedIncomeRows(detailed: true, updateSheetRowIds: false);
 
         return $this->executeAndLog($jobName, $tabName, 'replace', $rows);
+    }
+
+    /**
+     * Build Income or Income Detail rows with automatic daily, weekly, monthly, and grand subtotals.
+     *
+     * @return array<int, array<int, scalar|null>>
+     */
+    private function buildGroupedIncomeRows(bool $detailed, bool $updateSheetRowIds): array
+    {
+        $rows = [$this->formatter->headersFor($detailed ? 'income_detail' : 'income')];
+
+        $transactions = Transaction::with(['items', 'customer', 'vehicleType', 'washer', 'cashier'])
+            ->orderBy('transaction_at')
+            ->orderBy('id')
+            ->get();
+
+        if ($transactions->isEmpty()) {
+            return $rows;
+        }
+
+        $emptyStats = fn (): array => [
+            'count' => 0,
+            'subtotal' => 0,
+            'discount' => 0,
+            'total' => 0,
+            'commission' => 0,
+        ];
+
+        $dayStats = $emptyStats();
+        $weekStats = $emptyStats();
+        $monthStats = $emptyStats();
+        $grandStats = $emptyStats();
+
+        $totalCount = $transactions->count();
+
+        for ($i = 0; $i < $totalCount; $i++) {
+            /** @var Transaction $tx */
+            $tx = $transactions[$i];
+            $txAt = ($tx->transaction_at ?? $tx->created_at ?? now())->copy()->timezone('Asia/Jakarta');
+
+            $dayKey = $txAt->format('Y-m-d');
+            $weekStart = $txAt->copy()->startOfWeek();
+            $weekKey = $weekStart->format('Y-m-d');
+            $weekLabel = $weekStart->format('Y-m-d').' s/d '.$txAt->copy()->endOfWeek()->format('Y-m-d');
+            $monthKey = $txAt->format('Y-m');
+
+            $rows[] = $detailed
+                ? $this->formatter->formatIncomeDetail($tx)
+                : $this->formatter->formatIncome($tx);
+
+            if ($updateSheetRowIds) {
+                $tx->forceFill(['sheet_row_id' => count($rows)])->saveQuietly();
+            }
+
+            foreach ([&$dayStats, &$weekStats, &$monthStats, &$grandStats] as &$bucket) {
+                $bucket['count']++;
+                $bucket['subtotal'] += (int) $tx->subtotal;
+                $bucket['discount'] += (int) $tx->discount_amount;
+                $bucket['total'] += (int) $tx->total_amount;
+                $bucket['commission'] += (int) $tx->washer_commission;
+            }
+            unset($bucket);
+
+            $nextTx = $transactions[$i + 1] ?? null;
+            $nextAt = $nextTx
+                ? ($nextTx->transaction_at ?? $nextTx->created_at ?? now())->copy()->timezone('Asia/Jakarta')
+                : null;
+
+            $dayChanged = $nextAt === null || $nextAt->format('Y-m-d') !== $dayKey;
+            $weekChanged = $nextAt === null || $nextAt->copy()->startOfWeek()->format('Y-m-d') !== $weekKey;
+            $monthChanged = $nextAt === null || $nextAt->format('Y-m') !== $monthKey;
+
+            if ($dayChanged) {
+                $rows[] = $this->formatIncomeSubtotalRow($detailed, "SUBTOTAL HARIAN ({$dayKey})", $dayStats);
+                $dayStats = $emptyStats();
+            }
+
+            if ($weekChanged) {
+                $rows[] = $this->formatIncomeSubtotalRow($detailed, "SUBTOTAL MINGGUAN ({$weekLabel})", $weekStats);
+                $weekStats = $emptyStats();
+            }
+
+            if ($monthChanged) {
+                $rows[] = $this->formatIncomeSubtotalRow($detailed, "SUBTOTAL BULANAN ({$monthKey})", $monthStats);
+                $monthStats = $emptyStats();
+            }
+        }
+
+        $rows[] = $this->formatIncomeSubtotalRow($detailed, 'GRAND TOTAL', $grandStats);
+
+        return $rows;
+    }
+
+    /**
+     * @param  array{count:int,subtotal:int,discount:int,total:int,commission:int}  $stats
+     * @return array<int, scalar|null>
+     */
+    private function formatIncomeSubtotalRow(bool $detailed, string $label, array $stats): array
+    {
+        $countLabel = $stats['count'].' transaksi';
+
+        if (! $detailed) {
+            return [
+                $label,
+                $countLabel,
+                '',
+                $stats['total'],
+            ];
+        }
+
+        return [
+            '',
+            $label,
+            $countLabel,
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            $stats['subtotal'],
+            $stats['discount'],
+            $stats['total'],
+            $stats['commission'],
+        ];
     }
 
     public function syncExpenses(string $jobName = 'SyncExpensesSheetJob'): int
