@@ -378,4 +378,64 @@ class SheetsSyncFase5Test extends TestCase
         $this->assertSame('GRAND TOTAL', $detail[11][1] ?? null);
         $this->assertSame(140000, $detail[11][13] ?? null);
     }
+
+    public function test_transaction_upsert_skips_redundant_row_write_and_throttles_summary_tabs(): void
+    {
+        config()->set('sheets.immediate', true);
+        \Illuminate\Support\Facades\Cache::forget('sheets:sales_tabs_throttle');
+
+        $owner = User::factory()->create(['is_active' => true]);
+        $owner->assignRole('owner');
+
+        $tx1 = Transaction::withoutEvents(fn () => Transaction::create([
+            'invoice_number' => 'INV-20261217-0001',
+            'plate_number' => 'B 1111 AAA',
+            'cashier_id' => $owner->id,
+            'wash_status' => 'completed',
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'subtotal' => 50000,
+            'discount_amount' => 0,
+            'total_amount' => 50000,
+            'washer_commission' => 0,
+            'transaction_at' => now(),
+        ]));
+
+        $tx2 = Transaction::withoutEvents(fn () => Transaction::create([
+            'invoice_number' => 'INV-20261217-0002',
+            'plate_number' => 'B 2222 BBB',
+            'cashier_id' => $owner->id,
+            'wash_status' => 'completed',
+            'payment_status' => 'paid',
+            'payment_method' => 'cash',
+            'subtotal' => 60000,
+            'discount_amount' => 0,
+            'total_amount' => 60000,
+            'washer_commission' => 0,
+            'transaction_at' => now()->addSecond(),
+        ]));
+
+        $replaceCalls = [];
+        $fakeClient = \Mockery::mock(SheetsClientInterface::class);
+        $fakeClient->shouldReceive('isEnabled')->andReturn(true);
+        $fakeClient->shouldNotReceive('appendRow');
+        $fakeClient->shouldNotReceive('updateRow');
+        $fakeClient->shouldReceive('replaceTab')->andReturnUsing(function (string $tabName) use (&$replaceCalls): void {
+            $replaceCalls[$tabName] = ($replaceCalls[$tabName] ?? 0) + 1;
+        });
+
+        $this->app->instance(SheetsClientInterface::class, $fakeClient);
+        $service = app(SheetsSyncService::class);
+
+        $service->syncModel($tx1, 'upsert');
+        $service->syncModel($tx2, 'upsert');
+
+        // Income & Income Detail updated for both transactions, while summary/sales tabs are throttled to once
+        $this->assertSame(2, $replaceCalls['Income'] ?? 0);
+        $this->assertSame(2, $replaceCalls['Income Detail'] ?? 0);
+        $this->assertSame(1, $replaceCalls['Monthly Summary'] ?? 0);
+        $this->assertSame(1, $replaceCalls['Penjualan Harian'] ?? 0);
+        $this->assertSame(2, $tx1->fresh()->sheet_row_id);
+        $this->assertSame(3, $tx2->fresh()->sheet_row_id);
+    }
 }

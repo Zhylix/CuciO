@@ -61,6 +61,31 @@ class SheetsSyncService
 
     public function syncModel(Model $model, string $action = 'upsert', int $retryCount = 0, string $jobName = 'SyncModelToSheetJob'): void
     {
+        // Transaction upserts rebuild the grouped Income & Income Detail tabs directly,
+        // avoiding a redundant appendRow/updateRow write that would immediately be overwritten.
+        if ($model instanceof Transaction && $action === 'upsert') {
+            $this->syncIncome($jobName);
+            $this->syncIncomeDetail($jobName);
+
+            if ($model->payment_status === 'paid') {
+                if (Cache::add('sheets:sales_tabs_throttle', true, 60)) {
+                    try {
+                        $this->syncMonthlySummary($jobName);
+                        $this->syncSalesTabs($jobName);
+                    } catch (Throwable) {
+                        // Secondary summary/sales tab failures are already logged by executeAndLog
+                        // and must not fail the primary transaction sync.
+                    }
+                } elseif (! config('sheets.immediate', false)) {
+                    SyncSheetsSummaryJob::dispatch()
+                        ->delay(now()->addSeconds(65))
+                        ->onQueue((string) config('sheets.queue', 'sheets'));
+                }
+            }
+
+            return;
+        }
+
         [$tabName, $row] = $this->resolveTabAndRow($model);
 
         $log = SheetSyncLog::create([
@@ -110,27 +135,15 @@ class SheetsSyncService
             $this->syncExpenseSummary($jobName);
         }
 
-        if ($model instanceof Transaction && $action === 'upsert') {
-            $this->syncIncome($jobName);
-            $this->syncIncomeDetail($jobName);
-
-            if ($model->payment_status === 'paid') {
-                if (config('sheets.immediate', false) || Cache::add('sheets:sales_tabs_throttle', true, 60)) {
-                    $this->syncMonthlySummary($jobName);
-                    $this->syncSalesTabs($jobName);
-                } else {
-                    SyncSheetsSummaryJob::dispatch()
-                        ->delay(now()->addSeconds(65))
-                        ->onQueue((string) config('sheets.queue', 'sheets'));
-                }
-            }
-        }
-
         if ($model instanceof Transaction && $action === 'delete' && $model->trashed()) {
             $this->syncIncome($jobName);
             $this->syncIncomeDetail($jobName);
-            $this->syncMonthlySummary($jobName);
-            $this->syncSalesTabs($jobName);
+            try {
+                $this->syncMonthlySummary($jobName);
+                $this->syncSalesTabs($jobName);
+            } catch (Throwable) {
+                // Secondary summary/sales tab failures are already logged by executeAndLog.
+            }
         }
     }
 
