@@ -4,6 +4,18 @@
 
 @section('content')
 <div class="space-y-4">
+    @can('create', \App\Models\Transaction::class)
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs text-slate-500">
+                {{ __('pos.transaction_at_hint') }}
+            </p>
+            <x-button :href="route('pos.index')" variant="primary" size="md">
+                <x-icon name="plus" class="w-4 h-4" />
+                <span>{{ __('pos.add_transaction') }}</span>
+            </x-button>
+        </div>
+    @endcan
+
     @if(($unpaidCompletedCount ?? 0) > 0)
         <x-alert variant="warning" :title="__('app.unpaid_completed_title')">
             {{ __('app.unpaid_completed_count', ['count' => $unpaidCompletedCount]) }} ·
@@ -101,6 +113,9 @@
                     </td>
                     <td class="text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">{{ \App\Support\Currency::idr($tx->total_amount) }}</td>
                     <td class="text-right whitespace-nowrap space-x-2">
+                        @can('edit', $tx)
+                            <a href="{{ route('transactions.edit', $tx) }}" class="text-xs font-medium text-brand-700 hover:text-brand-800 hover:underline">{{ __('app.edit') }}</a>
+                        @endcan
                         <a href="{{ route('transactions.receipt', $tx) }}" class="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">{{ __('pos.receipt') }}</a>
                         @can('delete', $tx)
                             <form action="{{ route('transactions.destroy', $tx) }}" method="POST" class="inline"

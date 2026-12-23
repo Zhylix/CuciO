@@ -14,7 +14,10 @@ class VehicleTypeController extends Controller
     {
         abort_unless(auth()->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        $vehicleTypes = VehicleType::with('basePriceService')->orderBy('name')->paginate(20);
+        $vehicleTypes = VehicleType::with('basePriceService')
+            ->get()
+            ->sortBy('code', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
 
         return view('vehicle-types.index', compact('vehicleTypes'));
     }

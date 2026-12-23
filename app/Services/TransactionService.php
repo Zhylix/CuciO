@@ -296,6 +296,268 @@ class TransactionService
         }
     }
 
+    public function update(Transaction $transaction, array $data, User $actor): Transaction
+    {
+        if (! $actor->hasAnyRole(['owner', 'manager'])) {
+            throw new AuthorizationException('Hanya Manager atau Owner yang dapat mengedit transaksi.');
+        }
+
+        $editReason = isset($data['edit_reason']) ? trim((string) $data['edit_reason']) : '';
+        if (mb_strlen($editReason) < 5) {
+            throw ValidationException::withMessages([
+                'edit_reason' => 'Alasan koreksi transaksi wajib diisi minimal 5 karakter.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($transaction, $data, $actor, $editReason): Transaction {
+            $lockedTx = Transaction::withTrashed()
+                ->with('items')
+                ->lockForUpdate()
+                ->findOrFail($transaction->id);
+
+            if ($lockedTx->voided_at !== null || $lockedTx->trashed()) {
+                throw ValidationException::withMessages([
+                    'edit_reason' => 'Tidak dapat mengedit transaksi yang sudah dibatalkan (void).',
+                ]);
+            }
+
+            $before = [
+                'transaction_at' => $lockedTx->transaction_at?->toIso8601String(),
+                'plate_number' => $lockedTx->plate_number,
+                'customer_id' => $lockedTx->customer_id,
+                'customer_name' => $lockedTx->customer_name,
+                'vehicle_type_id' => $lockedTx->vehicle_type_id,
+                'washer_id' => $lockedTx->washer_id,
+                'wash_status' => $lockedTx->wash_status,
+                'payment_status' => $lockedTx->payment_status,
+                'payment_method' => $lockedTx->payment_method,
+                'subtotal' => (int) $lockedTx->subtotal,
+                'discount_amount' => (int) $lockedTx->discount_amount,
+                'total_amount' => (int) $lockedTx->total_amount,
+                'washer_commission' => (int) $lockedTx->washer_commission,
+                'notes' => $lockedTx->notes,
+            ];
+
+            $wasCompletedUnpaid = $lockedTx->wash_status === 'completed' && $lockedTx->payment_status !== 'paid';
+            $oldCustomerId = $lockedTx->customer_id;
+
+            $vehicleTypeId = ! empty($data['vehicle_type_id']) ? (int) $data['vehicle_type_id'] : null;
+            $vehicleType = $vehicleTypeId ? VehicleType::with('basePriceService')->find($vehicleTypeId) : null;
+
+            $rawItems = $data['items'] ?? [];
+            $services = Service::with('servicePrices')
+                ->whereIn('id', collect($rawItems)->pluck('service_id'))
+                ->get()
+                ->keyBy('id');
+
+            $subtotal = 0;
+            $lineItems = [];
+
+            if ($vehicleType && (int) $vehicleType->price > 0) {
+                $vtPrice = (int) $vehicleType->price;
+                $subtotal += $vtPrice;
+
+                $lineItems[] = [
+                    'service_id' => null,
+                    'washer_id' => $data['washer_id'] ?? null,
+                    'service_name' => 'Cuci '.$vehicleType->name,
+                    'is_deduction' => false,
+                    'unit_price' => $vtPrice,
+                    'quantity' => 1,
+                    'subtotal' => $vtPrice,
+                ];
+            }
+
+            foreach ($rawItems as $row) {
+                $service = $services->get($row['service_id']);
+                if (! $service) {
+                    continue;
+                }
+
+                $qty = max(1, (int) ($row['quantity'] ?? 1));
+                $unitPrice = $this->resolveValidatedServicePrice($service, $vehicleTypeId, $vehicleType);
+                $lineSubtotal = $unitPrice * $qty;
+                $subtotal += $lineSubtotal;
+
+                $lineItems[] = [
+                    'service_id' => $service->id,
+                    'washer_id' => $row['washer_id'] ?? ($data['washer_id'] ?? null),
+                    'service_name' => $service->name,
+                    'is_deduction' => false,
+                    'unit_price' => $unitPrice,
+                    'quantity' => $qty,
+                    'subtotal' => $lineSubtotal,
+                ];
+            }
+
+            $grossPositiveSubtotal = $subtotal;
+            $totalDeductions = 0;
+
+            foreach ($data['custom_addons'] ?? [] as $addon) {
+                $addonName = isset($addon['name']) ? trim((string) $addon['name']) : '';
+                $addonPrice = max(0, (int) ($addon['price'] ?? 0));
+                $addonQty = max(1, (int) ($addon['quantity'] ?? 1));
+                $isDeduction = ($addon['type'] ?? 'addon') === 'deduction';
+
+                if ($addonName === '' || $addonPrice <= 0) {
+                    continue;
+                }
+
+                $addonSubtotal = $addonPrice * $addonQty;
+
+                if ($isDeduction) {
+                    $totalDeductions += $addonSubtotal;
+                    $subtotal -= $addonSubtotal;
+
+                    $lineItems[] = [
+                        'service_id' => null,
+                        'washer_id' => $addon['washer_id'] ?? ($data['washer_id'] ?? null),
+                        'service_name' => $addonName,
+                        'is_deduction' => true,
+                        'unit_price' => -$addonPrice,
+                        'quantity' => $addonQty,
+                        'subtotal' => -$addonSubtotal,
+                    ];
+                } else {
+                    $grossPositiveSubtotal += $addonSubtotal;
+                    $subtotal += $addonSubtotal;
+
+                    $lineItems[] = [
+                        'service_id' => null,
+                        'washer_id' => $addon['washer_id'] ?? ($data['washer_id'] ?? null),
+                        'service_name' => $addonName,
+                        'is_deduction' => false,
+                        'unit_price' => $addonPrice,
+                        'quantity' => $addonQty,
+                        'subtotal' => $addonSubtotal,
+                    ];
+                }
+            }
+
+            if ($totalDeductions > $grossPositiveSubtotal) {
+                throw ValidationException::withMessages([
+                    'custom_addons' => 'Total pengurangan harga tidak boleh melebihi subtotal layanan.',
+                ]);
+            }
+
+            $subtotal = max(0, $subtotal);
+
+            $discount = min($subtotal, max(0, (int) ($data['discount_amount'] ?? 0)));
+            $discountReason = isset($data['discount_reason']) ? trim((string) $data['discount_reason']) : null;
+            $this->authorizeAndValidateDiscount($actor, $subtotal, $discount, $discountReason);
+            $discountApprovedBy = $discount > 0 ? $actor->id : null;
+            $totalAmount = max(0, $subtotal - $discount);
+
+            $washer = ! empty($data['washer_id']) ? Washer::find($data['washer_id']) : null;
+            [$lineItems, $commission] = $this->allocateDiscountsAndCommissions(
+                $lineItems,
+                $subtotal,
+                $discount,
+                $totalAmount
+            );
+
+            $displayTimezone = (string) config('app.display_timezone', 'Asia/Jakarta');
+            $appTimezone = (string) config('app.timezone', 'Asia/Jakarta');
+            $rawDate = trim((string) ($data['transaction_at'] ?? ''));
+            if ($rawDate !== '') {
+                $parsed = Carbon::parse($rawDate, $displayTimezone);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate) === 1) {
+                    $referenceTime = ($lockedTx->transaction_at ?? now())->copy()->timezone($displayTimezone);
+                    $parsed->setTime($referenceTime->hour, $referenceTime->minute, $referenceTime->second);
+                }
+                $transactionAt = $parsed->timezone($appTimezone);
+            } else {
+                $transactionAt = $lockedTx->transaction_at ?? now();
+            }
+
+            $newCustomerId = ! empty($data['customer_id']) ? (int) $data['customer_id'] : null;
+            $existingCustomer = $newCustomerId ? Customer::find($newCustomerId) : null;
+            $rawPlate = isset($data['plate_number']) ? trim((string) $data['plate_number']) : '';
+            $normalizedPlate = $rawPlate !== ''
+                ? (IndonesianPlateNumber::normalize($rawPlate) ?? strtoupper($rawPlate))
+                : ($existingCustomer?->plate_number ?: '-');
+
+            $washStatus = $data['wash_status'] ?? $lockedTx->wash_status;
+            $isPaid = ($data['payment_status'] ?? $lockedTx->payment_status) === 'paid';
+
+            $paidAt = $isPaid ? ($lockedTx->paid_at ?? $transactionAt) : null;
+            $completedAt = $washStatus === 'completed' ? ($lockedTx->completed_at ?? $transactionAt) : null;
+
+            $lockedTx->items()->delete();
+            foreach ($lineItems as $item) {
+                $lockedTx->items()->create($item);
+            }
+
+            if ($oldCustomerId !== $newCustomerId) {
+                if ($oldCustomerId) {
+                    Customer::whereKey($oldCustomerId)
+                        ->where('visit_count', '>', 0)
+                        ->decrement('visit_count');
+                }
+                if ($newCustomerId) {
+                    Customer::whereKey($newCustomerId)->increment('visit_count');
+                }
+            }
+
+            $lockedTx->update([
+                'customer_id' => $newCustomerId,
+                'customer_name' => $data['customer_name'] ?? null,
+                'plate_number' => $normalizedPlate,
+                'vehicle_type_id' => $vehicleTypeId,
+                'washer_id' => $washer?->id,
+                'wash_status' => $washStatus,
+                'payment_status' => $isPaid ? 'paid' : 'unpaid',
+                'payment_method' => $data['payment_method'] ?? $lockedTx->payment_method,
+                'subtotal' => $subtotal,
+                'discount_amount' => $discount,
+                'discount_reason' => $discount > 0 ? $discountReason : null,
+                'discount_approved_by' => $discountApprovedBy,
+                'total_amount' => $totalAmount,
+                'washer_commission' => $commission,
+                'notes' => $data['notes'] ?? null,
+                'transaction_at' => $transactionAt,
+                'paid_at' => $paidAt,
+                'completed_at' => $completedAt,
+            ]);
+
+            $this->inventoryService->reconcileForTransaction($lockedTx, $actor, $editReason);
+
+            if ($washStatus === 'completed' && ! $isPaid && ! $wasCompletedUnpaid) {
+                $this->logUnpaidCompletionOverride($lockedTx, $actor, $editReason);
+            }
+
+            $after = [
+                'transaction_at' => $lockedTx->transaction_at?->toIso8601String(),
+                'plate_number' => $lockedTx->plate_number,
+                'customer_id' => $lockedTx->customer_id,
+                'customer_name' => $lockedTx->customer_name,
+                'vehicle_type_id' => $lockedTx->vehicle_type_id,
+                'washer_id' => $lockedTx->washer_id,
+                'wash_status' => $lockedTx->wash_status,
+                'payment_status' => $lockedTx->payment_status,
+                'payment_method' => $lockedTx->payment_method,
+                'subtotal' => (int) $lockedTx->subtotal,
+                'discount_amount' => (int) $lockedTx->discount_amount,
+                'total_amount' => (int) $lockedTx->total_amount,
+                'washer_commission' => (int) $lockedTx->washer_commission,
+                'notes' => $lockedTx->notes,
+            ];
+
+            activity()
+                ->performedOn($lockedTx)
+                ->causedBy($actor)
+                ->withProperties([
+                    'invoice_number' => $lockedTx->invoice_number,
+                    'reason' => $editReason,
+                    'before' => $before,
+                    'after' => $after,
+                ])
+                ->log('transaction_edited');
+
+            return $lockedTx->fresh(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
+        });
+    }
+
     public function updateWashStatus(
         Transaction $transaction,
         string $status,

@@ -50,6 +50,13 @@ class TransactionPolicy
         return false;
     }
 
+    public function edit(User $user, Transaction $transaction): bool
+    {
+        return $user->hasAnyRole(['owner', 'manager'])
+            && $transaction->voided_at === null
+            && ! $transaction->trashed();
+    }
+
     public function completeUnpaid(User $user, Transaction $transaction): bool
     {
         return $user->hasAnyRole(['owner', 'manager']);

@@ -12,6 +12,11 @@
                     <p class="text-xs text-slate-500 mt-0.5 tabular-nums">@wib($transaction->transaction_at, 'Y-m-d H:i:s') (Asia/Jakarta)</p>
                 </div>
                 <div class="flex items-center gap-2">
+                    @can('edit', $transaction)
+                        <x-button :href="route('transactions.edit', $transaction)" variant="primary" size="sm">
+                            {{ __('app.edit') }}
+                        </x-button>
+                    @endcan
                     <x-button :href="route('transactions.receipt', $transaction)" variant="dark" size="sm">
                         {{ __('pos.print_receipt') }}
                     </x-button>

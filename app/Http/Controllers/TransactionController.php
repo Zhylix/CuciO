@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\PaymentRequiredException;
 use App\Http\Requests\Transaction\StoreTransactionAddonRequest;
 use App\Http\Requests\Transaction\StoreTransactionRequest;
+use App\Http\Requests\Transaction\UpdateTransactionRequest;
 use App\Models\Customer;
 use App\Models\Service;
 use App\Models\Transaction;
@@ -197,6 +198,153 @@ class TransactionController extends Controller
         $transaction->load(['items', 'customer', 'vehicleType', 'washer', 'cashier']);
 
         return view('transactions.show', compact('transaction'));
+    }
+
+    public function edit(Transaction $transaction): View
+    {
+        Gate::authorize('edit', $transaction);
+
+        $transaction->load(['items', 'customer', 'vehicleType.basePriceService', 'washer', 'cashier']);
+
+        $existingServiceIds = $transaction->items->pluck('service_id')->filter()->unique()->values()->all();
+
+        $vehicleTypes = VehicleType::with('basePriceService')
+            ->where(function ($q) use ($transaction): void {
+                $q->where('is_active', true);
+                if ($transaction->vehicle_type_id) {
+                    $q->orWhere('id', $transaction->vehicle_type_id);
+                }
+            })
+            ->orderBy('name')
+            ->get();
+
+        $services = Service::with(['vehicleType', 'servicePrices'])
+            ->where(function ($q) use ($existingServiceIds): void {
+                $q->where('is_active', true);
+                if (! empty($existingServiceIds)) {
+                    $q->orWhereIn('id', $existingServiceIds);
+                }
+            })
+            ->orderBy('is_addon')
+            ->orderBy('name')
+            ->get();
+
+        $washers = Washer::query()
+            ->where(function ($q) use ($transaction): void {
+                $q->where('is_active', true);
+                if ($transaction->washer_id) {
+                    $q->orWhere('id', $transaction->washer_id);
+                }
+            })
+            ->orderBy('name')
+            ->get();
+
+        $customers = Customer::orderBy('name')->limit(100)->get();
+        if ($transaction->customer && ! $customers->contains('id', $transaction->customer_id)) {
+            $customers->push($transaction->customer);
+            $customers = $customers->sortBy('name')->values();
+        }
+
+        $customersJson = $customers->map(fn (Customer $c): array => [
+            'id' => $c->id,
+            'name' => $c->name,
+            'plate_number' => $c->plate_number,
+            'vehicle_type_id' => $c->vehicle_type_id,
+        ])->values();
+
+        $vehiclePriceMap = $vehicleTypes
+            ->pluck('price', 'id')
+            ->map(fn ($p) => (int) $p)
+            ->all();
+
+        $priceMap = [];
+        foreach ($services as $service) {
+            $priceMap[$service->id] = [
+                'default' => (int) $service->price,
+                'is_addon' => (bool) $service->is_addon,
+                'by_vehicle' => $service->servicePrices
+                    ->where('is_active', true)
+                    ->pluck('price', 'vehicle_type_id')
+                    ->map(fn ($p) => (int) $p)
+                    ->all(),
+            ];
+        }
+
+        $addonPresets = $services
+            ->where('is_addon', true)
+            ->map(fn (Service $service): array => [
+                'id' => $service->id,
+                'name' => $service->name,
+                'price' => (int) $service->price,
+                'by_vehicle' => $service->servicePrices
+                    ->where('is_active', true)
+                    ->pluck('price', 'vehicle_type_id')
+                    ->map(fn ($p) => (int) $p)
+                    ->all(),
+            ])
+            ->values()
+            ->all();
+
+        $initialServiceItems = [];
+        $initialCustomAddons = [];
+        $baseWashSkipped = false;
+        $expectedBaseWashName = $transaction->vehicleType ? 'Cuci '.$transaction->vehicleType->name : null;
+
+        foreach ($transaction->items as $item) {
+            if ($item->service_id !== null) {
+                $initialServiceItems[$item->service_id] = ($initialServiceItems[$item->service_id] ?? 0) + (int) $item->quantity;
+
+                continue;
+            }
+
+            if (
+                ! $baseWashSkipped
+                && ! $item->is_deduction
+                && $expectedBaseWashName !== null
+                && $item->service_name === $expectedBaseWashName
+                && (int) $item->quantity === 1
+            ) {
+                $baseWashSkipped = true;
+
+                continue;
+            }
+
+            $initialCustomAddons[] = [
+                'type' => $item->is_deduction ? 'deduction' : 'addon',
+                'name' => $item->service_name,
+                'price' => abs((int) $item->unit_price),
+                'quantity' => max(1, (int) $item->quantity),
+            ];
+        }
+
+        return view('transactions.edit', compact(
+            'transaction',
+            'vehicleTypes',
+            'vehiclePriceMap',
+            'services',
+            'addonPresets',
+            'washers',
+            'customers',
+            'customersJson',
+            'priceMap',
+            'initialServiceItems',
+            'initialCustomAddons'
+        ));
+    }
+
+    public function update(UpdateTransactionRequest $request, Transaction $transaction): RedirectResponse
+    {
+        Gate::authorize('edit', $transaction);
+
+        $updated = $this->transactionService->update(
+            transaction: $transaction,
+            data: $request->validated(),
+            actor: $request->user()
+        );
+
+        return redirect()
+            ->route('transactions.show', $updated)
+            ->with('success', __('pos.transaction_updated')." ({$updated->invoice_number})");
     }
 
     public function receipt(Transaction $transaction): View

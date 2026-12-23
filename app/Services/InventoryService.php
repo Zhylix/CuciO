@@ -175,32 +175,117 @@ class InventoryService
 
     public function restoreForVoidedTransaction(Transaction $transaction, ?User $actor = null, string $reason = ''): void
     {
-        $usages = StockMovement::query()
+        $movements = StockMovement::query()
             ->where('reference_type', Transaction::class)
             ->where('reference_id', $transaction->id)
-            ->where('type', 'usage')
-            ->where('quantity_change', '<', 0)
             ->with(['inventoryItem' => fn ($query) => $query->withTrashed()])
             ->get();
 
-        foreach ($usages as $usage) {
-            if (! $usage->inventoryItem) {
+        $netByItem = [];
+        $itemsById = [];
+
+        foreach ($movements as $movement) {
+            if (! $movement->inventoryItem) {
+                continue;
+            }
+
+            $itemId = $movement->inventory_item_id;
+            $itemsById[$itemId] = $movement->inventoryItem;
+            $netByItem[$itemId] = round(($netByItem[$itemId] ?? 0.0) + (float) $movement->quantity_change, 2);
+        }
+
+        foreach ($netByItem as $itemId => $netChange) {
+            if ($netChange >= 0) {
                 continue;
             }
 
             $this->applyStockChange(
-                item: $usage->inventoryItem,
+                item: $itemsById[$itemId],
                 type: 'void_return',
-                quantityChange: abs((float) $usage->quantity_change),
+                quantityChange: abs($netChange),
                 actor: $actor,
                 unitCost: null,
                 referenceType: Transaction::class,
                 referenceId: $transaction->id,
-                notes: "Void return {$transaction->invoice_number}" . ($reason !== '' ? ": {$reason}" : ''),
+                notes: "Void return {$transaction->invoice_number}".($reason !== '' ? ": {$reason}" : ''),
                 movedAt: null,
                 rejectIfInsufficient: false
             );
         }
+    }
+
+    public function reconcileForTransaction(Transaction $transaction, ?User $actor = null, string $reason = ''): void
+    {
+        DB::transaction(function () use ($transaction, $actor, $reason): void {
+            $lockedTx = Transaction::with('items.service.recipes.inventoryItem')
+                ->lockForUpdate()
+                ->findOrFail($transaction->id);
+
+            $expectedNetByItem = [];
+            $itemsById = [];
+
+            foreach ($lockedTx->items as $item) {
+                $service = $item->service;
+                if (! $service) {
+                    continue;
+                }
+
+                foreach ($service->recipes as $recipe) {
+                    $totalUsed = round((float) $recipe->quantity_used * (int) $item->quantity, 2);
+                    if ($totalUsed <= 0 || ! $recipe->inventoryItem) {
+                        continue;
+                    }
+
+                    $itemId = $recipe->inventoryItem->id;
+                    $itemsById[$itemId] = $recipe->inventoryItem;
+                    $expectedNetByItem[$itemId] = round(($expectedNetByItem[$itemId] ?? 0.0) - $totalUsed, 2);
+                }
+            }
+
+            $existingMovements = StockMovement::query()
+                ->where('reference_type', Transaction::class)
+                ->where('reference_id', $lockedTx->id)
+                ->with(['inventoryItem' => fn ($query) => $query->withTrashed()])
+                ->get();
+
+            $currentNetByItem = [];
+            foreach ($existingMovements as $movement) {
+                if (! $movement->inventoryItem) {
+                    continue;
+                }
+
+                $itemId = $movement->inventory_item_id;
+                $itemsById[$itemId] = $itemsById[$itemId] ?? $movement->inventoryItem;
+                $currentNetByItem[$itemId] = round(($currentNetByItem[$itemId] ?? 0.0) + (float) $movement->quantity_change, 2);
+            }
+
+            $allItemIds = array_unique(array_merge(array_keys($expectedNetByItem), array_keys($currentNetByItem)));
+
+            foreach ($allItemIds as $itemId) {
+                $expectedNet = $expectedNetByItem[$itemId] ?? 0.0;
+                $currentNet = $currentNetByItem[$itemId] ?? 0.0;
+                $delta = round($expectedNet - $currentNet, 2);
+
+                if (abs($delta) < 0.005 || ! isset($itemsById[$itemId])) {
+                    continue;
+                }
+
+                $this->applyStockChange(
+                    item: $itemsById[$itemId],
+                    type: 'adjustment',
+                    quantityChange: $delta,
+                    actor: $actor,
+                    unitCost: null,
+                    referenceType: Transaction::class,
+                    referenceId: $lockedTx->id,
+                    notes: "Edit transaksi {$lockedTx->invoice_number}".($reason !== '' ? ": {$reason}" : ''),
+                    movedAt: null,
+                    rejectIfInsufficient: false
+                );
+            }
+
+            $lockedTx->forceFill(['stock_deducted' => true])->saveQuietly();
+        });
     }
 
     public function deductForTransaction(Transaction $transaction, ?User $actor = null): void
@@ -280,7 +365,7 @@ class InventoryService
             throw ValidationException::withMessages([
                 'quantity' => __('inventory.insufficient_stock', [
                     'item' => $lockedItem->name,
-                    'available' => $stockBefore . ' ' . $lockedItem->unit,
+                    'available' => $stockBefore.' '.$lockedItem->unit,
                 ]),
             ]);
         }
