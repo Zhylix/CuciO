@@ -83,8 +83,18 @@ class DashboardController extends Controller
             ? $salesReportService->getComparisons()
             : [];
 
+        $dailyDeltaRows = $canViewReports
+            ? $salesReportService->getDailyRows(14)
+            : collect();
+
+        $dailyDeltaMovement = $canViewReports
+            ? $salesReportService->getDailyMovementSummary($dailyDeltaRows)
+            : [];
+
         return view('dashboard', compact(
             'salesComparisons',
+            'dailyDeltaRows',
+            'dailyDeltaMovement',
             'stats',
             'todayTransactions',
             'activeQueueCount',

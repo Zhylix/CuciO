@@ -5,8 +5,38 @@
 @section('content')
 <div class="space-y-6">
     <x-card>
-        <h2 class="text-lg font-bold text-slate-900 tracking-tight">{{ __('sales.title') }}</h2>
-        <p class="text-xs text-slate-500 mt-0.5">{{ __('sales.subtitle') }}</p>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <h2 class="text-lg font-bold text-slate-900 tracking-tight">{{ __('sales.title') }}</h2>
+                <p class="text-xs text-slate-500 mt-0.5">{{ __('sales.subtitle') }}</p>
+            </div>
+            @if(auth()->user()?->hasAnyRole(['owner', 'manager']))
+                @php
+                    $exportType = $period === 'monthly' ? 'monthly_income' : 'daily_income';
+                    $exportStart = $period === 'monthly'
+                        ? now()->subMonths(11)->startOfMonth()->toDateString()
+                        : now()->subDays(29)->toDateString();
+                    $exportEnd = now()->toDateString();
+                @endphp
+                <div class="flex flex-wrap items-center gap-2 print:hidden">
+                    <select aria-label="{{ __('reports.report_language') }}"
+                            data-report-lang-picker="sales-main"
+                            class="min-h-[44px] lg:min-h-0 text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer">
+                        <option value="id" @selected(app()->getLocale() === 'id')>{{ __('reports.lang_id') }}</option>
+                        <option value="en" @selected(app()->getLocale() === 'en')>{{ __('reports.lang_en') }}</option>
+                        <option value="bilingual">{{ __('reports.lang_bilingual') }}</option>
+                    </select>
+                    <x-button :href="route('reports.export-excel', ['type' => $exportType, 'start_date' => $exportStart, 'end_date' => $exportEnd, 'report_lang' => app()->getLocale()])" variant="success" size="sm" data-report-export-link="sales-main">
+                        <x-icon name="arrow-down-tray" class="w-4 h-4" />
+                        <span>{{ __('sales.download_boss_excel') }}</span>
+                    </x-button>
+                    <x-button :href="route('reports.export-pdf', ['type' => $exportType, 'start_date' => $exportStart, 'end_date' => $exportEnd, 'report_lang' => app()->getLocale()])" variant="danger" size="sm" data-report-export-link="sales-main">
+                        <x-icon name="arrow-down-tray" class="w-4 h-4" />
+                        <span>{{ __('sales.download_boss_pdf') }}</span>
+                    </x-button>
+                </div>
+            @endif
+        </div>
     </x-card>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -21,6 +51,12 @@
             </x-stat-card>
         @endforeach
     </div>
+
+    @include('sales._daily_delta_chart', [
+        'chartId' => 'salesDailyDeltaChart',
+        'dailyRows' => $dailyChartRows,
+        'movement' => $dailyMovement,
+    ])
 
     <div class="flex gap-2">
         @foreach(['daily', 'weekly', 'monthly'] as $p)
@@ -61,4 +97,18 @@
         </tbody>
     </x-table>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const picker = document.querySelector('[data-report-lang-picker="sales-main"]');
+    if (!picker) return;
+    picker.addEventListener('change', () => {
+        document.querySelectorAll('[data-report-export-link="sales-main"]').forEach((link) => {
+            const url = new URL(link.href, window.location.origin);
+            url.searchParams.set('report_lang', picker.value);
+            link.href = url.toString();
+        });
+    });
+});
+</script>
 @endsection

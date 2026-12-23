@@ -2,15 +2,19 @@
 
 namespace App\Services;
 
+use App\Models\BusinessSetting;
 use App\Models\Expense;
 use App\Models\InventoryItem;
 use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
+use App\Models\User;
 use App\Models\Washer;
 use App\Support\Currency;
+use App\Support\DateTimeHelper;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 
 class ReportService
@@ -29,7 +33,7 @@ class ReportService
     {
         $types = [];
         foreach (array_keys(self::REPORT_TYPES) as $key) {
-            $types[$key] = __('reports.report_types.' . $key);
+            $types[$key] = __('reports.report_types.'.$key);
         }
 
         return $types;
@@ -422,13 +426,43 @@ class ReportService
     private function dailyIncomeDataset(Carbon $start, Carbon $end): array
     {
         $dateFormat = app()->getLocale() === 'id' ? 'd/m/Y' : 'Y-m-d';
-        $rows = $this->getDailyRows(30, $start, $end)->map(fn (array $row) => [
-            Carbon::parse($row['date'])->format($dateFormat),
-            $row['transactions'],
-            Currency::idr($row['gross_revenue']),
-            Currency::idr($row['discount']),
-            Currency::idr($row['net_revenue']),
-        ])->all();
+        $dailyWithPrev = $this->getDailyRows(
+            30,
+            $start->copy()->subDay()->startOfDay(),
+            $end->copy()->endOfDay()
+        )->values();
+
+        $rows = [];
+        for ($i = 1; $i < $dailyWithPrev->count(); $i++) {
+            $row = $dailyWithPrev[$i];
+            $prevRow = $dailyWithPrev[$i - 1];
+            $currentRev = (int) $row['net_revenue'];
+            $prevRev = (int) $prevRow['net_revenue'];
+            $diff = $currentRev - $prevRev;
+            $pct = $prevRev > 0 ? round(($diff / $prevRev) * 100, 1) : null;
+
+            $deltaText = $diff > 0
+                ? '+'.Currency::idr($diff)
+                : Currency::idr($diff);
+
+            $trendKey = $diff > 0 ? 'up' : ($diff < 0 ? 'down' : 'same');
+            $arrow = $diff > 0 ? '▲ ' : ($diff < 0 ? '▼ ' : '');
+            $pctSuffix = $pct !== null
+                ? sprintf(' (%s%s%%)', $pct > 0 ? '+' : '', (string) $pct)
+                : '';
+            $statusText = $arrow.__('sales.'.$trendKey).$pctSuffix;
+
+            $rows[] = [
+                Carbon::parse($row['date'])->format($dateFormat),
+                $row['transactions'],
+                Currency::idr($row['gross_revenue']),
+                Currency::idr($row['discount']),
+                Currency::idr($currentRev),
+                Currency::idr($prevRev),
+                $deltaText,
+                $statusText,
+            ];
+        }
 
         return [
             'title' => __('reports.report_types.daily_income'),
@@ -438,6 +472,9 @@ class ReportService
                 __('reports.headers.gross_revenue'),
                 __('reports.headers.discount'),
                 __('reports.headers.net_revenue'),
+                __('reports.headers.prev_day_revenue'),
+                __('reports.headers.daily_delta'),
+                __('reports.headers.daily_trend'),
             ],
             'rows' => $rows,
         ];
@@ -513,8 +550,8 @@ class ReportService
                 [__('reports.rows.net_revenue'), Currency::idr($summary['net_revenue'])],
                 [__('reports.rows.total_expenses'), Currency::idr($summary['total_expenses'])],
                 [__('reports.rows.washer_commissions'), Currency::idr($summary['washer_commissions'])],
-                ['Komisi Dibayar (Payout)', Currency::idr($summary['commission_payouts'])],
-                ['Sisa Komisi Terutang', Currency::idr($summary['commission_outstanding'])],
+                [__('reports.rows.commission_payouts'), Currency::idr($summary['commission_payouts'])],
+                [__('reports.rows.commission_outstanding'), Currency::idr($summary['commission_outstanding'])],
                 [__('reports.rows.net_profit'), Currency::idr($summary['net_profit'])],
                 [__('reports.rows.receivables'), Currency::idr($summary['unpaid_completed_amount'])],
             ],
@@ -527,7 +564,7 @@ class ReportService
         $rows = $data['rows']->map(function (array $row): array {
             $scheme = $row['commission_type'] === 'fixed'
                 ? Currency::idr($row['commission_value'])
-                : $row['commission_value'] . '%';
+                : $row['commission_value'].'%';
 
             return [
                 $row['washer_name'],
@@ -618,7 +655,7 @@ class ReportService
                 (float) $item->current_stock,
                 (float) $item->min_stock,
                 (float) $item->current_stock < 0
-                    ? 'Stok Minus'
+                    ? __('reports.rows.negative_stock')
                     : ($item->isLowStock() ? __('reports.rows.low_stock') : __('reports.rows.in_stock')),
                 Currency::idr($item->unit_cost),
                 Currency::idr((float) $item->current_stock * (int) $item->unit_cost),
@@ -639,5 +676,284 @@ class ReportService
             ],
             'rows' => $rows,
         ];
+    }
+
+    /**
+     * Translate a report label in Indonesian ('id'), English ('en'), or side-by-side Bilingual ('bilingual').
+     *
+     * @param  array<string, mixed>  $replace
+     */
+    public static function tr(string $key, array $replace = [], string $reportLang = 'id'): string
+    {
+        if ($reportLang !== 'bilingual') {
+            $locale = in_array($reportLang, ['id', 'en'], true) ? $reportLang : app()->getLocale();
+
+            return (string) __($key, $replace, $locale);
+        }
+
+        $idText = (string) __($key, $replace, 'id');
+        $enText = (string) __($key, $replace, 'en');
+
+        return $idText === $enText ? $idText : "{$idText} / {$enText}";
+    }
+
+    /**
+     * Build structured executive report payload ("Laporan ke Atasan") for PDF & Excel downloads
+     * supporting Indonesian ('id'), English ('en'), and Bilingual ('bilingual').
+     *
+     * @return array<string, mixed>
+     */
+    public function buildExecutiveReportPayload(
+        string $type,
+        Carbon $start,
+        Carbon $end,
+        ?int $washerId,
+        ?User $preparedBy,
+        SalesReportService $salesReportService,
+        ?string $reportLang = null
+    ): array {
+        $originalLocale = App::getLocale();
+        $langMode = in_array($reportLang, ['id', 'en', 'bilingual'], true)
+            ? $reportLang
+            : (in_array($originalLocale, ['id', 'en'], true) ? $originalLocale : 'id');
+
+        $effectiveLocale = $langMode === 'en' ? 'en' : 'id';
+
+        try {
+            App::setLocale($effectiveLocale);
+
+            $dateFormat = $effectiveLocale === 'id' ? 'd/m/Y' : 'Y-m-d';
+            $dateTimeFormat = $effectiveLocale === 'id' ? 'd/m/Y H:i:s' : 'Y-m-d H:i:s';
+
+            $business = BusinessSetting::current();
+            $businessName = filled($business->business_name)
+                ? (string) $business->business_name
+                : self::tr('app.app_name', [], $langMode);
+
+            $summary = $this->getSummary($start, $end);
+            $dataset = $langMode === 'bilingual'
+                ? $this->buildBilingualDataset($type, $start, $end, $washerId, $summary)
+                : $this->getReportDataset($type, $start, $end, $washerId, $summary);
+
+            $dailyRows = $salesReportService->getDailyComparisonRange($start, $end);
+            $movement = $salesReportService->getDailyMovementSummary($dailyRows);
+
+            $recentTwoDays = $salesReportService->getDailyRows(2)->values();
+            $yesterdayComparison = $recentTwoDays->get(0);
+            $todayComparison = $recentTwoDays->get(1);
+
+            $chartSourceRows = $dailyRows->count() > 31
+                ? $dailyRows->slice(-31)->values()
+                : $dailyRows->values();
+
+            $maxAbsDelta = max(
+                1,
+                (int) $chartSourceRows->map(fn (array $r): int => abs((int) $r['difference']))->max()
+            );
+
+            $visualBarRows = $chartSourceRows->map(function (array $row) use ($dateFormat, $maxAbsDelta): array {
+                $diff = (int) $row['difference'];
+                $widthPct = $diff !== 0
+                    ? max(5, (int) round((abs($diff) / $maxAbsDelta) * 100))
+                    : 0;
+
+                return $row + [
+                    'formatted_date' => Carbon::parse((string) $row['key'])->format($dateFormat),
+                    'bar_width_pct' => min(100, $widthPct),
+                ];
+            })->all();
+
+            $profitMargin = $summary['net_revenue'] > 0
+                ? round(($summary['net_profit'] / $summary['net_revenue']) * 100, 1)
+                : 0.0;
+
+            $roleKey = $preparedBy?->getRoleNames()->first() ?? 'manager';
+            $preparedRole = self::tr('app.roles.'.$roleKey, [], $langMode);
+            $preparedName = $preparedBy?->name ?? '-';
+
+            $notes = $langMode === 'bilingual'
+                ? $this->combineBilingualNotes(
+                    $this->buildExecutiveNotesForLocale('id', $summary, $profitMargin, $yesterdayComparison, $movement),
+                    $this->buildExecutiveNotesForLocale('en', $summary, $profitMargin, $yesterdayComparison, $movement)
+                )
+                : $this->buildExecutiveNotesForLocale($effectiveLocale, $summary, $profitMargin, $yesterdayComparison, $movement);
+
+            $typeSlug = strtoupper(substr(str_replace('_', '', $type), 0, 6));
+
+            return [
+                'type' => $type,
+                'report_lang' => $langMode,
+                'doc_number' => sprintf('RPT/%s/%s', now('Asia/Jakarta')->format('Ymd'), $typeSlug),
+                'business_name' => $businessName,
+                'business_tagline' => $business->tagline,
+                'business_address' => $business->address,
+                'business_phone' => $business->phone,
+                'recipient' => self::tr('reports.executive.to_value', ['business' => $businessName], $langMode),
+                'prepared_by_name' => $preparedName,
+                'prepared_by_role' => $preparedRole,
+                'start_date' => $start->format($dateFormat),
+                'end_date' => $end->format($dateFormat),
+                'generated_at' => DateTimeHelper::formatDisplay(now(), $dateTimeFormat).' WIB',
+                'summary' => $summary,
+                'profit_margin' => $profitMargin,
+                'dataset' => $dataset,
+                'daily_rows' => $dailyRows,
+                'visual_bar_rows' => $visualBarRows,
+                'visual_bar_total_days' => $dailyRows->count(),
+                'movement' => $movement,
+                'today_comparison' => $todayComparison,
+                'yesterday_comparison' => $yesterdayComparison,
+                'executive_notes' => $notes,
+            ];
+        } finally {
+            App::setLocale($originalLocale);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     * @return array{title: string, headers: array<int, string>, rows: array<int, array<int, mixed>>}
+     */
+    private function buildBilingualDataset(string $type, Carbon $start, Carbon $end, ?int $washerId, array $summary): array
+    {
+        App::setLocale('id');
+        $idDataset = $this->getReportDataset($type, $start, $end, $washerId, $summary);
+
+        App::setLocale('en');
+        $enDataset = $this->getReportDataset($type, $start, $end, $washerId, $summary);
+
+        App::setLocale('id');
+
+        $title = $idDataset['title'] === $enDataset['title']
+            ? $idDataset['title']
+            : "{$idDataset['title']} / {$enDataset['title']}";
+
+        $headers = [];
+        foreach ($idDataset['headers'] as $idx => $idHeader) {
+            $enHeader = $enDataset['headers'][$idx] ?? $idHeader;
+            $headers[] = $idHeader === $enHeader ? $idHeader : "{$idHeader} / {$enHeader}";
+        }
+
+        $rows = [];
+        foreach ($idDataset['rows'] as $rIdx => $idRow) {
+            $enRow = $enDataset['rows'][$rIdx] ?? $idRow;
+            $mergedRow = [];
+            foreach ($idRow as $cIdx => $idCell) {
+                $enCell = $enRow[$cIdx] ?? $idCell;
+                if (
+                    is_string($idCell)
+                    && is_string($enCell)
+                    && $idCell !== $enCell
+                    && preg_match('/^\d{2}\/\d{2}\/\d{4}/', $idCell) !== 1
+                ) {
+                    $mergedRow[] = "{$idCell} / {$enCell}";
+                } else {
+                    $mergedRow[] = $idCell;
+                }
+            }
+            $rows[] = $mergedRow;
+        }
+
+        return [
+            'title' => $title,
+            'headers' => $headers,
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     * @param  ?array<string, mixed>  $yesterdayComparison
+     * @param  array<string, mixed>  $movement
+     * @return array<int, string>
+     */
+    private function buildExecutiveNotesForLocale(
+        string $locale,
+        array $summary,
+        float $profitMargin,
+        ?array $yesterdayComparison,
+        array $movement
+    ): array {
+        $dateFormat = $locale === 'id' ? 'd/m/Y' : 'Y-m-d';
+        $notes = [];
+
+        if ($summary['net_profit'] >= 0) {
+            $notes[] = (string) __('reports.executive.note_profit_positive', [
+                'profit' => Currency::idr($summary['net_profit']),
+                'margin' => (string) $profitMargin,
+                'revenue' => Currency::idr($summary['net_revenue']),
+            ], $locale);
+        } else {
+            $notes[] = (string) __('reports.executive.note_profit_negative', [
+                'profit' => Currency::idr($summary['net_profit']),
+                'revenue' => Currency::idr($summary['net_revenue']),
+            ], $locale);
+        }
+
+        if (is_array($yesterdayComparison)) {
+            $yDate = Carbon::parse((string) $yesterdayComparison['key'])->format($dateFormat);
+            $yDiff = (int) $yesterdayComparison['difference'];
+            $yPct = $yesterdayComparison['percent'] !== null
+                ? sprintf('%s%s%%', $yesterdayComparison['percent'] > 0 ? '+' : '', (string) $yesterdayComparison['percent'])
+                : 'N/A';
+
+            if ($yDiff > 0) {
+                $notes[] = (string) __('reports.executive.note_yesterday_up', [
+                    'date' => $yDate,
+                    'current' => Currency::idr((int) $yesterdayComparison['total']),
+                    'diff' => '+'.Currency::idr($yDiff),
+                    'pct' => $yPct,
+                    'prev' => Currency::idr((int) $yesterdayComparison['previous']),
+                ], $locale);
+            } elseif ($yDiff < 0) {
+                $notes[] = (string) __('reports.executive.note_yesterday_down', [
+                    'date' => $yDate,
+                    'current' => Currency::idr((int) $yesterdayComparison['total']),
+                    'diff' => Currency::idr($yDiff),
+                    'pct' => $yPct,
+                    'prev' => Currency::idr((int) $yesterdayComparison['previous']),
+                ], $locale);
+            } else {
+                $notes[] = (string) __('reports.executive.note_yesterday_same', [
+                    'date' => $yDate,
+                    'current' => Currency::idr((int) $yesterdayComparison['total']),
+                ], $locale);
+            }
+        }
+
+        $notes[] = (string) __('reports.executive.note_trend_distribution', [
+            'total' => $movement['total_days'],
+            'up' => $movement['up_days'],
+            'down' => $movement['down_days'],
+            'same' => $movement['same_days'],
+            'avg' => Currency::idr($movement['average_daily']),
+        ], $locale);
+
+        if (($summary['unpaid_completed_count'] ?? 0) > 0) {
+            $notes[] = (string) __('reports.executive.note_receivables', [
+                'count' => $summary['unpaid_completed_count'],
+                'amount' => Currency::idr($summary['unpaid_completed_amount']),
+            ], $locale);
+        }
+
+        return $notes;
+    }
+
+    /**
+     * @param  array<int, string>  $idNotes
+     * @param  array<int, string>  $enNotes
+     * @return array<int, string>
+     */
+    private function combineBilingualNotes(array $idNotes, array $enNotes): array
+    {
+        $combined = [];
+        foreach ($idNotes as $idx => $idNote) {
+            $enNote = $enNotes[$idx] ?? '';
+            $combined[] = $enNote !== '' && $enNote !== $idNote
+                ? "[ID] {$idNote} — [EN] {$enNote}"
+                : $idNote;
+        }
+
+        return $combined;
     }
 }

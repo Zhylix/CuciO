@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Exports\CarWashReportExport;
+use App\Exports\ExecutiveReportExport;
 use App\Models\Washer;
 use App\Services\ReportService;
-use App\Support\DateTimeHelper;
+use App\Services\SalesReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -16,56 +16,102 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ReportController extends Controller
 {
-    public function index(Request $request, ReportService $reportService): View
+    public function index(Request $request, ReportService $reportService, SalesReportService $salesReportService): View
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
+        [$type, $startDate, $endDate, $washerId, $reportLang] = $this->resolveParams($request);
 
         $summary = $reportService->getSummary($startDate, $endDate);
         $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId, $summary);
         $reportTypes = ReportService::localizedReportTypes();
         $washers = Washer::orderBy('name')->get(['id', 'name']);
 
-        return view('reports.index', compact('type', 'summary', 'dataset', 'reportTypes', 'washers', 'washerId'));
+        $dailyDeltaRows = $type === 'daily_income'
+            ? $salesReportService->getDailyComparisonRange($startDate, $endDate)
+            : collect();
+        $dailyDeltaMovement = $type === 'daily_income'
+            ? $salesReportService->getDailyMovementSummary($dailyDeltaRows)
+            : [];
+
+        return view('reports.index', compact(
+            'type',
+            'summary',
+            'dataset',
+            'reportTypes',
+            'washers',
+            'washerId',
+            'reportLang',
+            'dailyDeltaRows',
+            'dailyDeltaMovement'
+        ));
     }
 
-    public function exportExcel(Request $request, ReportService $reportService): BinaryFileResponse
+    public function exportExcel(Request $request, ReportService $reportService, SalesReportService $salesReportService): BinaryFileResponse
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
-        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId);
+        [$type, $startDate, $endDate, $washerId, $reportLang] = $this->resolveParams($request);
+        $payload = $reportService->buildExecutiveReportPayload(
+            $type,
+            $startDate,
+            $endDate,
+            $washerId,
+            $request->user(),
+            $salesReportService,
+            $reportLang
+        );
 
-        $filename = sprintf('%s_%s_to_%s.xlsx', $type, $startDate->toDateString(), $endDate->toDateString());
+        $filename = $this->buildExportFilename($reportLang, $type, $startDate, $endDate, 'xlsx');
 
         return Excel::download(
-            new CarWashReportExport($dataset['title'], $dataset['headers'], $dataset['rows']),
+            new ExecutiveReportExport($payload),
             $filename
         );
     }
 
-    public function exportPdf(Request $request, ReportService $reportService): Response
+    public function exportPdf(Request $request, ReportService $reportService, SalesReportService $salesReportService): Response
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate, $washerId] = $this->resolveParams($request);
-        $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId);
-        $dateFormat = app()->getLocale() === 'id' ? 'd/m/Y' : 'Y-m-d';
-        $dateTimeFormat = app()->getLocale() === 'id' ? 'd/m/Y H:i:s' : 'Y-m-d H:i:s';
+        [$type, $startDate, $endDate, $washerId, $reportLang] = $this->resolveParams($request);
+        $payload = $reportService->buildExecutiveReportPayload(
+            $type,
+            $startDate,
+            $endDate,
+            $washerId,
+            $request->user(),
+            $salesReportService,
+            $reportLang
+        );
 
         $pdf = Pdf::loadView('reports.pdf', [
-            'dataset' => $dataset,
-            'startDate' => $startDate->format($dateFormat),
-            'endDate' => $endDate->format($dateFormat),
-            'generatedAt' => DateTimeHelper::formatDisplay(now(), $dateTimeFormat) . ' WIB',
+            'payload' => $payload,
+            'dataset' => $payload['dataset'],
+            'startDate' => $payload['start_date'],
+            'endDate' => $payload['end_date'],
+            'generatedAt' => $payload['generated_at'],
         ]);
 
-        $filename = sprintf('%s_%s_to_%s.pdf', $type, $startDate->toDateString(), $endDate->toDateString());
+        $filename = $this->buildExportFilename($reportLang, $type, $startDate, $endDate, 'pdf');
 
         return $pdf->download($filename);
     }
 
+    private function buildExportFilename(string $reportLang, string $type, Carbon $startDate, Carbon $endDate, string $extension): string
+    {
+        $prefix = match ($reportLang) {
+            'en' => 'executive_report',
+            'bilingual' => 'laporan_atasan_executive_report',
+            default => 'laporan_atasan',
+        };
+
+        return sprintf('%s_%s_%s_to_%s.%s', $prefix, $type, $startDate->toDateString(), $endDate->toDateString(), $extension);
+    }
+
+    /**
+     * @return array{0: string, 1: Carbon, 2: Carbon, 3: ?int, 4: string}
+     */
     private function resolveParams(Request $request): array
     {
         $request->validate([
@@ -73,6 +119,7 @@ class ReportController extends Controller
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date'],
             'washer_id' => ['nullable', 'integer', 'min:1'],
+            'report_lang' => ['nullable', 'string', 'in:id,en,bilingual'],
         ]);
 
         $type = (string) $request->input('type', 'daily_income');
@@ -98,6 +145,11 @@ class ReportController extends Controller
 
         $washerId = $request->filled('washer_id') ? $request->integer('washer_id') : null;
 
-        return [$type, $startDate, $endDate, $washerId];
+        $defaultLang = in_array(app()->getLocale(), ['id', 'en'], true) ? app()->getLocale() : 'id';
+        $reportLang = $request->filled('report_lang')
+            ? (string) $request->input('report_lang')
+            : $defaultLang;
+
+        return [$type, $startDate, $endDate, $washerId, $reportLang];
     }
 }

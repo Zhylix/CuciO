@@ -16,13 +16,30 @@ class SalesReportService
     public function getDailyRows(int $days = 30): Collection
     {
         $end = now()->endOfDay();
-        $start = now()->subDays($days)->startOfDay(); // one extra day for the first "change" value
+        $start = now()->subDays(max(1, $days) - 1)->startOfDay();
 
-        $totals = $this->bucketTotals($start, $end, 'Y-m-d');
+        return $this->getDailyComparisonRange($start, $end);
+    }
+
+    /**
+     * Build chronological daily income comparison rows where each day is compared
+     * against its immediately preceding day (kemarin / H-1).
+     */
+    public function getDailyComparisonRange(Carbon $start, Carbon $end): Collection
+    {
+        $rangeStart = $start->copy()->startOfDay();
+        $rangeEnd = $end->copy()->endOfDay();
+        if ($rangeEnd->lt($rangeStart)) {
+            $rangeEnd = $rangeStart->copy()->endOfDay();
+        }
+
+        $queryStart = $rangeStart->copy()->subDay()->startOfDay();
+        $totals = $this->bucketTotals($queryStart, $rangeEnd, 'Y-m-d');
+        $totalDays = max(1, (int) $rangeStart->diffInDays($rangeEnd) + 1);
 
         $rows = collect();
-        for ($i = $days - 1; $i >= 0; $i--) {
-            $date = now()->subDays($i);
+        for ($i = 0; $i < $totalDays; $i++) {
+            $date = $rangeStart->copy()->addDays($i);
             $key = $date->format('Y-m-d');
             $prevKey = $date->copy()->subDay()->format('Y-m-d');
 
@@ -30,6 +47,61 @@ class SalesReportService
         }
 
         return $rows;
+    }
+
+    /**
+     * Summarize daily increase vs decrease metrics for executive reporting & charts.
+     *
+     * @return array{
+     *     total_days: int,
+     *     up_days: int,
+     *     down_days: int,
+     *     same_days: int,
+     *     total_revenue: int,
+     *     total_transactions: int,
+     *     average_daily: int,
+     *     latest_day: ?array<string, mixed>,
+     *     yesterday_day: ?array<string, mixed>,
+     *     peak_day: ?array<string, mixed>,
+     *     max_increase: ?array<string, mixed>,
+     *     max_decrease: ?array<string, mixed>
+     * }
+     */
+    public function getDailyMovementSummary(Collection $dailyRows): array
+    {
+        $values = $dailyRows->values();
+        $count = $values->count();
+        $totalRevenue = (int) $values->sum('total');
+
+        $peakDay = $values
+            ->filter(fn (array $r): bool => $r['total'] > 0)
+            ->sortByDesc('total')
+            ->first();
+
+        $maxIncrease = $values
+            ->filter(fn (array $r): bool => $r['difference'] > 0)
+            ->sortByDesc('difference')
+            ->first();
+
+        $maxDecrease = $values
+            ->filter(fn (array $r): bool => $r['difference'] < 0)
+            ->sortBy('difference')
+            ->first();
+
+        return [
+            'total_days' => $count,
+            'up_days' => $values->where('trend', 'up')->count(),
+            'down_days' => $values->where('trend', 'down')->count(),
+            'same_days' => $values->where('trend', 'same')->count(),
+            'total_revenue' => $totalRevenue,
+            'total_transactions' => (int) $values->sum('transactions'),
+            'average_daily' => $count > 0 ? (int) round($totalRevenue / $count) : 0,
+            'latest_day' => $count > 0 ? $values->get($count - 1) : null,
+            'yesterday_day' => $count > 1 ? $values->get($count - 2) : null,
+            'peak_day' => $peakDay,
+            'max_increase' => $maxIncrease,
+            'max_decrease' => $maxDecrease,
+        ];
     }
 
     public function getWeeklyRows(int $weeks = 12): Collection
@@ -42,7 +114,7 @@ class SalesReportService
         for ($i = $weeks - 1; $i >= 0; $i--) {
             $weekStart = $thisWeek->copy()->subWeeks($i);
             $prevStart = $weekStart->copy()->subWeek();
-            $label = $weekStart->format('Y-m-d').' s/d '.$weekStart->copy()->endOfWeek()->format('Y-m-d');
+            $label = $weekStart->format('Y-m-d').' '.__('reports.to').' '.$weekStart->copy()->endOfWeek()->format('Y-m-d');
 
             $rows->push($this->row(
                 $weekStart->format('Y-m-d'),

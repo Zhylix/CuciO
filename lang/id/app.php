@@ -42,6 +42,7 @@ return [
     'cancel' => 'Batal',
     'back' => 'Kembali',
     'search' => 'Cari',
+    'search_placeholder' => 'Cari...',
     'filter' => 'Filter',
     'reset' => 'Reset',
     'view' => 'Lihat',

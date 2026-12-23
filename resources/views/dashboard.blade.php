@@ -67,6 +67,18 @@
                 @endforeach
             </div>
         </x-card>
+
+        @include('sales._daily_delta_chart', [
+            'chartId' => 'dashboardDailyDeltaChart',
+            'dailyRows' => $dailyDeltaRows,
+            'movement' => $dailyDeltaMovement,
+            'downloadExcelUrl' => auth()->user()?->hasAnyRole(['owner', 'manager'])
+                ? route('reports.export-excel', ['type' => 'daily_income', 'start_date' => now()->subDays(13)->toDateString(), 'end_date' => now()->toDateString()])
+                : null,
+            'downloadPdfUrl' => auth()->user()?->hasAnyRole(['owner', 'manager'])
+                ? route('reports.export-pdf', ['type' => 'daily_income', 'start_date' => now()->subDays(13)->toDateString(), 'end_date' => now()->toDateString()])
+                : null,
+        ])
     @endcan
 
     <!-- Unpaid Completed Receivables Alert -->

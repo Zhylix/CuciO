@@ -221,7 +221,7 @@
                             @click="$dispatch('open-command-palette')"
                             class="hidden md:inline-flex items-center gap-2 min-h-[44px] lg:min-h-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-xs text-slate-600 transition cursor-pointer">
                         <x-icon name="magnifying-glass" class="w-3.5 h-3.5 text-slate-500" />
-                        <span>Cari...</span>
+                        <span>{{ __('app.search_placeholder') }}</span>
                         <kbd class="px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-600 bg-white rounded border border-slate-200">Ctrl+K</kbd>
                     </button>
 

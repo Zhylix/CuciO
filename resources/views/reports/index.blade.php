@@ -30,13 +30,21 @@
                 <x-input type="date" name="start_date" :label="__('reports.start_date')" :value="$summary['start_date']" />
                 <x-input type="date" name="end_date" :label="__('reports.end_date')" :value="$summary['end_date']" />
 
+                <x-select name="report_lang" :label="__('reports.report_language')" data-report-lang-picker="reports-main">
+                    <option value="id" @selected(($reportLang ?? app()->getLocale()) === 'id')>{{ __('reports.lang_id') }}</option>
+                    <option value="en" @selected(($reportLang ?? app()->getLocale()) === 'en')>{{ __('reports.lang_en') }}</option>
+                    <option value="bilingual" @selected(($reportLang ?? '') === 'bilingual')>{{ __('reports.lang_bilingual') }}</option>
+                </x-select>
+
                 <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 sm:col-span-2 lg:col-span-1">
                     <x-button type="submit" variant="dark" class="w-full sm:w-auto">{{ __('reports.filter') }}</x-button>
-                    <x-button :href="route('reports.export-excel', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="success" class="w-full sm:w-auto">
-                        {{ __('reports.export_excel') }}
+                    <x-button :href="route('reports.export-excel', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId, 'report_lang' => $reportLang ?? app()->getLocale()])" variant="success" class="w-full sm:w-auto" data-report-export-link="reports-main">
+                        <x-icon name="arrow-down-tray" class="w-4 h-4" />
+                        <span>{{ __('reports.export_excel') }}</span>
                     </x-button>
-                    <x-button :href="route('reports.export-pdf', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId])" variant="danger" class="w-full sm:w-auto">
-                        {{ __('reports.export_pdf') }}
+                    <x-button :href="route('reports.export-pdf', ['type' => $type, 'start_date' => $summary['start_date'], 'end_date' => $summary['end_date'], 'washer_id' => $washerId, 'report_lang' => $reportLang ?? app()->getLocale()])" variant="danger" class="w-full sm:w-auto" data-report-export-link="reports-main">
+                        <x-icon name="arrow-down-tray" class="w-4 h-4" />
+                        <span>{{ __('reports.export_pdf') }}</span>
                     </x-button>
                 </div>
             </form>
@@ -50,6 +58,14 @@
         <x-stat-card :label="__('reports.metrics.net_profit')" :value="\App\Support\Currency::idr($summary['net_profit'])" icon="chart-bar" :accent="$summary['net_profit'] >= 0 ? 'emerald' : 'rose'" />
         <x-stat-card :label="__('reports.metrics.receivables')" :value="\App\Support\Currency::idr($summary['unpaid_completed_amount'] ?? 0)" icon="exclamation-triangle" accent="amber" :hint="__('reports.not_in_net_revenue', ['count' => $summary['unpaid_completed_count'] ?? 0])" />
     </div>
+
+    @if($type === 'daily_income' && !empty($dailyDeltaRows))
+        @include('sales._daily_delta_chart', [
+            'chartId' => 'reportsDailyDeltaChart',
+            'dailyRows' => $dailyDeltaRows,
+            'movement' => $dailyDeltaMovement,
+        ])
+    @endif
 
     <x-table>
         <thead>
@@ -76,4 +92,18 @@
         </tbody>
     </x-table>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const picker = document.querySelector('[data-report-lang-picker="reports-main"]');
+    if (!picker) return;
+    picker.addEventListener('change', () => {
+        document.querySelectorAll('[data-report-export-link="reports-main"]').forEach((link) => {
+            const url = new URL(link.href, window.location.origin);
+            url.searchParams.set('report_lang', picker.value);
+            link.href = url.toString();
+        });
+    });
+});
+</script>
 @endsection

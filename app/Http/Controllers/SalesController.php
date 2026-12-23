@@ -22,10 +22,15 @@ class SalesController extends Controller
             default => $sales->getDailyRows(60),
         };
 
+        $dailyChartRows = $sales->getDailyRows(30);
+        $dailyMovement = $sales->getDailyMovementSummary($dailyChartRows);
+
         return view('sales.index', [
             'period' => $period,
             'rows' => $rows->reverse()->values(), // newest first
             'comparisons' => $sales->getComparisons(),
+            'dailyChartRows' => $dailyChartRows,
+            'dailyMovement' => $dailyMovement,
         ]);
     }
 }

@@ -42,6 +42,7 @@ return [
     'cancel' => 'Cancel',
     'back' => 'Back',
     'search' => 'Search',
+    'search_placeholder' => 'Search...',
     'filter' => 'Filter',
     'reset' => 'Reset',
     'view' => 'View',
