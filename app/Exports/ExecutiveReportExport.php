@@ -22,6 +22,14 @@ class ExecutiveReportExport implements Export, WithMultipleSheets
     {
         $dataset = $this->payload['dataset'];
         $langMode = (string) ($this->payload['report_lang'] ?? app()->getLocale());
+        $reportMode = (string) ($this->payload['report_mode'] ?? 'detailed');
+
+        if ($reportMode === 'simple') {
+            return [
+                new ExecutiveSummarySheetExport($this->payload),
+            ];
+        }
+
         $rawSheetTitle = $langMode === 'bilingual'
             ? 'Data Detail - Report Data'
             : ReportService::tr('reports.executive.sheet_raw_data', [], $langMode);

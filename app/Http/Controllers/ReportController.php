@@ -20,10 +20,12 @@ class ReportController extends Controller
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate, $washerId, $reportLang] = $this->resolveParams($request);
+        [$type, $startDate, $endDate, $washerId, $reportLang, $reportMode] = $this->resolveParams($request);
 
         $summary = $reportService->getSummary($startDate, $endDate);
         $dataset = $reportService->getReportDataset($type, $startDate, $endDate, $washerId, $summary);
+        $incomeVsExpense = $reportService->getIncomeVsExpenseAnalysis($startDate, $endDate, $summary);
+        $customerArrivals = $reportService->getDailyCustomerArrivalAnalytics($startDate, $endDate);
         $reportTypes = ReportService::localizedReportTypes();
         $washers = Washer::orderBy('name')->get(['id', 'name']);
 
@@ -38,10 +40,13 @@ class ReportController extends Controller
             'type',
             'summary',
             'dataset',
+            'incomeVsExpense',
+            'customerArrivals',
             'reportTypes',
             'washers',
             'washerId',
             'reportLang',
+            'reportMode',
             'dailyDeltaRows',
             'dailyDeltaMovement'
         ));
@@ -51,7 +56,7 @@ class ReportController extends Controller
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate, $washerId, $reportLang] = $this->resolveParams($request);
+        [$type, $startDate, $endDate, $washerId, $reportLang, $reportMode] = $this->resolveParams($request);
         $payload = $reportService->buildExecutiveReportPayload(
             $type,
             $startDate,
@@ -59,10 +64,11 @@ class ReportController extends Controller
             $washerId,
             $request->user(),
             $salesReportService,
-            $reportLang
+            $reportLang,
+            $reportMode
         );
 
-        $filename = $this->buildExportFilename($reportLang, $type, $startDate, $endDate, 'xlsx');
+        $filename = $this->buildExportFilename($reportLang, $type, $startDate, $endDate, 'xlsx', $reportMode);
 
         return Excel::download(
             new ExecutiveReportExport($payload),
@@ -74,7 +80,7 @@ class ReportController extends Controller
     {
         abort_unless($request->user()?->hasAnyRole(['owner', 'manager']), 403);
 
-        [$type, $startDate, $endDate, $washerId, $reportLang] = $this->resolveParams($request);
+        [$type, $startDate, $endDate, $washerId, $reportLang, $reportMode] = $this->resolveParams($request);
         $payload = $reportService->buildExecutiveReportPayload(
             $type,
             $startDate,
@@ -82,10 +88,13 @@ class ReportController extends Controller
             $washerId,
             $request->user(),
             $salesReportService,
-            $reportLang
+            $reportLang,
+            $reportMode
         );
 
-        $pdf = Pdf::loadView('reports.pdf', [
+        $viewName = $reportMode === 'simple' ? 'reports.pdf-simple' : 'reports.pdf';
+
+        $pdf = Pdf::loadView($viewName, [
             'payload' => $payload,
             'dataset' => $payload['dataset'],
             'startDate' => $payload['start_date'],
@@ -93,12 +102,12 @@ class ReportController extends Controller
             'generatedAt' => $payload['generated_at'],
         ]);
 
-        $filename = $this->buildExportFilename($reportLang, $type, $startDate, $endDate, 'pdf');
+        $filename = $this->buildExportFilename($reportLang, $type, $startDate, $endDate, 'pdf', $reportMode);
 
         return $pdf->download($filename);
     }
 
-    private function buildExportFilename(string $reportLang, string $type, Carbon $startDate, Carbon $endDate, string $extension): string
+    private function buildExportFilename(string $reportLang, string $type, Carbon $startDate, Carbon $endDate, string $extension, string $reportMode = 'detailed'): string
     {
         $prefix = match ($reportLang) {
             'en' => 'executive_report',
@@ -106,11 +115,13 @@ class ReportController extends Controller
             default => 'laporan_atasan',
         };
 
-        return sprintf('%s_%s_%s_to_%s.%s', $prefix, $type, $startDate->toDateString(), $endDate->toDateString(), $extension);
+        $modeSuffix = $reportMode === 'simple' ? '_simple' : '';
+
+        return sprintf('%s_%s%s_%s_to_%s.%s', $prefix, $type, $modeSuffix, $startDate->toDateString(), $endDate->toDateString(), $extension);
     }
 
     /**
-     * @return array{0: string, 1: Carbon, 2: Carbon, 3: ?int, 4: string}
+     * @return array{0: string, 1: Carbon, 2: Carbon, 3: ?int, 4: string, 5: string}
      */
     private function resolveParams(Request $request): array
     {
@@ -120,6 +131,7 @@ class ReportController extends Controller
             'end_date' => ['nullable', 'date'],
             'washer_id' => ['nullable', 'integer', 'min:1'],
             'report_lang' => ['nullable', 'string', 'in:id,en,bilingual'],
+            'report_mode' => ['nullable', 'string', 'in:detailed,simple'],
         ]);
 
         $type = (string) $request->input('type', 'daily_income');
@@ -150,6 +162,10 @@ class ReportController extends Controller
             ? (string) $request->input('report_lang')
             : $defaultLang;
 
-        return [$type, $startDate, $endDate, $washerId, $reportLang];
+        $reportMode = $request->filled('report_mode')
+            ? (string) $request->input('report_mode')
+            : 'detailed';
+
+        return [$type, $startDate, $endDate, $washerId, $reportLang, $reportMode];
     }
 }

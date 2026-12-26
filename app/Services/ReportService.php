@@ -348,6 +348,244 @@ class ReportService
     }
 
     /**
+     * Build separated Income & Expense analytics plus monthly/period comparison
+     * and net profit (untung) vs deficit (minus) summary for bar charts and reports.
+     *
+     * @param  ?array<string, mixed>  $precomputedSummary
+     * @return array<string, mixed>
+     */
+    public function getIncomeVsExpenseAnalysis(Carbon $start, Carbon $end, ?array $precomputedSummary = null): array
+    {
+        $summary = $precomputedSummary ?? $this->getSummary($start, $end);
+        $periodStart = $start->copy()->startOfDay();
+        $periodEnd = $end->copy()->endOfDay();
+
+        $netRevenue = (int) $summary['net_revenue'];
+        $grossRevenue = (int) $summary['gross_revenue'];
+        $totalDiscount = (int) $summary['total_discount'];
+        $paidTransactions = (int) $summary['paid_transactions'];
+        $operationalExpenses = (int) $summary['total_expenses'];
+        $washerCommissions = (int) $summary['washer_commissions'];
+        $totalOutflow = $operationalExpenses + $washerCommissions;
+        $netResult = $netRevenue - $totalOutflow;
+
+        $paymentMethods = Transaction::query()
+            ->whereBetween('transaction_at', [$periodStart, $periodEnd])
+            ->where('payment_status', 'paid')
+            ->selectRaw('payment_method, COUNT(*) as tx_count, COALESCE(SUM(total_amount), 0) as total')
+            ->groupBy('payment_method')
+            ->orderByDesc('total')
+            ->get()
+            ->map(function (object $row) use ($netRevenue): array {
+                $amount = (int) $row->total;
+                $pct = $netRevenue > 0 ? round(($amount / $netRevenue) * 100, 1) : 0.0;
+
+                return [
+                    'method' => strtoupper((string) ($row->payment_method ?: 'OTHER')),
+                    'count' => (int) $row->tx_count,
+                    'amount' => $amount,
+                    'percent' => $pct,
+                ];
+            })
+            ->values()
+            ->all();
+
+        $expenseRows = Expense::with('expenseCategory')
+            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->where('is_commission_payout', false)
+            ->get();
+
+        $expenseByCategory = $expenseRows
+            ->groupBy(fn (Expense $e): string => $e->expenseCategory?->name ?? ucfirst((string) $e->category))
+            ->map(function (Collection $items, string $categoryName) use ($operationalExpenses): array {
+                $amount = (int) $items->sum('amount');
+                $pct = $operationalExpenses > 0 ? round(($amount / $operationalExpenses) * 100, 1) : 0.0;
+
+                return [
+                    'category' => $categoryName,
+                    'count' => $items->count(),
+                    'amount' => $amount,
+                    'percent' => $pct,
+                ];
+            })
+            ->sortByDesc('amount')
+            ->values()
+            ->all();
+
+        $dailySeries = $this->getDailyRows(30, $start, $end)
+            ->map(function (array $row): array {
+                $income = (int) $row['net_revenue'];
+                $opExp = (int) $row['expenses'];
+                $comm = (int) $row['washer_commissions'];
+                $totalExp = $opExp + $comm;
+                $net = $income - $totalExp;
+
+                return [
+                    'date' => (string) $row['date'],
+                    'income' => $income,
+                    'operational_expenses' => $opExp,
+                    'washer_commissions' => $comm,
+                    'total_expense' => $totalExp,
+                    'net_result' => $net,
+                    'status' => $net > 0 ? 'profit' : ($net < 0 ? 'loss' : 'breakeven'),
+                ];
+            })
+            ->values()
+            ->all();
+
+        $monthStart = $end->copy()->startOfMonth()->startOfDay();
+        $monthEnd = $end->copy()->endOfMonth()->endOfDay();
+        $isSameAsPeriod = $start->toDateString() === $monthStart->toDateString()
+            && $end->isSameMonth($monthStart);
+
+        $monthFinancials = $isSameAsPeriod
+            ? [
+                'net_revenue' => $netRevenue,
+                'total_expenses' => $operationalExpenses,
+                'washer_commissions' => $washerCommissions,
+                'net_profit' => $netResult,
+            ]
+            : $this->calculatePeriodFinancials($monthStart, $monthEnd);
+
+        $mIncome = (int) $monthFinancials['net_revenue'];
+        $mOpExp = (int) $monthFinancials['total_expenses'];
+        $mComm = (int) $monthFinancials['washer_commissions'];
+        $mTotalExp = $mOpExp + $mComm;
+        $mNet = $mIncome - $mTotalExp;
+
+        return [
+            'income' => [
+                'gross_revenue' => $grossRevenue,
+                'total_discount' => $totalDiscount,
+                'net_revenue' => $netRevenue,
+                'paid_transactions' => $paidTransactions,
+                'avg_ticket' => $paidTransactions > 0 ? (int) round($netRevenue / $paidTransactions) : 0,
+                'by_payment_method' => $paymentMethods,
+                'top_services' => collect($summary['top_services'] ?? [])->take(5)->values()->all(),
+            ],
+            'expenses' => [
+                'operational_expenses' => $operationalExpenses,
+                'washer_commissions' => $washerCommissions,
+                'total_outflow' => $totalOutflow,
+                'expense_count' => $expenseRows->count(),
+                'by_category' => $expenseByCategory,
+            ],
+            'comparison' => [
+                'income' => $netRevenue,
+                'operational_expenses' => $operationalExpenses,
+                'washer_commissions' => $washerCommissions,
+                'total_expense' => $totalOutflow,
+                'net_result' => $netResult,
+                'status' => $netResult > 0 ? 'profit' : ($netResult < 0 ? 'loss' : 'breakeven'),
+                'profit_margin_pct' => $netRevenue > 0
+                    ? round(($netResult / $netRevenue) * 100, 1)
+                    : ($totalOutflow > 0 ? -100.0 : 0.0),
+                'expense_ratio_pct' => $netRevenue > 0
+                    ? round(($totalOutflow / $netRevenue) * 100, 1)
+                    : ($totalOutflow > 0 ? 100.0 : 0.0),
+            ],
+            'monthly_comparison' => [
+                'month_label' => $end->copy()->locale(app()->getLocale())->translatedFormat('F Y'),
+                'is_same_as_period' => $isSameAsPeriod,
+                'income' => $mIncome,
+                'operational_expenses' => $mOpExp,
+                'washer_commissions' => $mComm,
+                'total_expense' => $mTotalExp,
+                'net_result' => $mNet,
+                'status' => $mNet > 0 ? 'profit' : ($mNet < 0 ? 'loss' : 'breakeven'),
+                'profit_margin_pct' => $mIncome > 0
+                    ? round(($mNet / $mIncome) * 100, 1)
+                    : ($mTotalExp > 0 ? -100.0 : 0.0),
+                'expense_ratio_pct' => $mIncome > 0
+                    ? round(($mTotalExp / $mIncome) * 100, 1)
+                    : ($mTotalExp > 0 ? 100.0 : 0.0),
+            ],
+            'daily_series' => $dailySeries,
+        ];
+    }
+
+    /**
+     * Build day-by-day customer arrival percentage analytics (both Day-over-Day %
+     * change vs yesterday and daily share % of total period arrivals).
+     *
+     * @return array<string, mixed>
+     */
+    public function getDailyCustomerArrivalAnalytics(Carbon $start, Carbon $end): array
+    {
+        $queryStart = $start->copy()->subDay()->startOfDay();
+        $queryEnd = $end->copy()->endOfDay();
+        $totalDays = max(1, (int) $start->copy()->startOfDay()->diffInDays($queryEnd) + 1);
+
+        $countsByDay = Transaction::query()
+            ->whereNull('voided_at')
+            ->whereBetween('transaction_at', [$queryStart, $queryEnd])
+            ->selectRaw('DATE(transaction_at) as dt, COUNT(*) as customer_count')
+            ->groupBy(DB::raw('DATE(transaction_at)'))
+            ->pluck('customer_count', 'dt');
+
+        $rawDays = [];
+        $totalCustomers = 0;
+
+        for ($i = 0; $i < $totalDays; $i++) {
+            $date = $start->copy()->startOfDay()->addDays($i);
+            $dateKey = $date->toDateString();
+            $prevKey = $date->copy()->subDay()->toDateString();
+
+            $count = (int) ($countsByDay[$dateKey] ?? 0);
+            $prevCount = (int) ($countsByDay[$prevKey] ?? 0);
+            $diff = $count - $prevCount;
+
+            $isFromZero = $prevCount === 0 && $count > 0;
+            if ($prevCount > 0) {
+                $dodPercent = round(($diff / $prevCount) * 100, 1);
+            } elseif ($count > 0) {
+                $dodPercent = 100.0;
+            } else {
+                $dodPercent = 0.0;
+            }
+
+            $totalCustomers += $count;
+
+            $rawDays[] = [
+                'date' => $dateKey,
+                'customers' => $count,
+                'previous_customers' => $prevCount,
+                'diff' => $diff,
+                'dod_percent' => $dodPercent,
+                'is_from_zero' => $isFromZero,
+                'trend' => $diff > 0 ? 'up' : ($diff < 0 ? 'down' : 'same'),
+            ];
+        }
+
+        $rows = array_map(function (array $row) use ($totalCustomers): array {
+            $sharePercent = $totalCustomers > 0
+                ? round(($row['customers'] / $totalCustomers) * 100, 1)
+                : 0.0;
+
+            return $row + ['share_percent' => $sharePercent];
+        }, $rawDays);
+
+        $collection = collect($rows);
+        $peakDay = $collection->sortByDesc('customers')->first();
+        $lowestDay = $collection->sortBy('customers')->first();
+
+        return [
+            'rows' => $rows,
+            'summary' => [
+                'total_customers' => $totalCustomers,
+                'total_days' => $totalDays,
+                'avg_per_day' => round($totalCustomers / $totalDays, 1),
+                'up_days' => $collection->where('trend', 'up')->count(),
+                'down_days' => $collection->where('trend', 'down')->count(),
+                'same_days' => $collection->where('trend', 'same')->count(),
+                'peak_day' => $peakDay,
+                'lowest_day' => $lowestDay,
+                'latest_day' => $collection->last(),
+            ],
+        ];
+    }
+
+    /**
      * Shared financial calculation for Dashboard and P&L Summary so both always
      * use the exact same profit definition:
      * net_profit = net_revenue - operational_expenses - washer_commissions.
@@ -710,12 +948,14 @@ class ReportService
         ?int $washerId,
         ?User $preparedBy,
         SalesReportService $salesReportService,
-        ?string $reportLang = null
+        ?string $reportLang = null,
+        ?string $reportMode = 'detailed'
     ): array {
         $originalLocale = App::getLocale();
         $langMode = in_array($reportLang, ['id', 'en', 'bilingual'], true)
             ? $reportLang
             : (in_array($originalLocale, ['id', 'en'], true) ? $originalLocale : 'id');
+        $mode = in_array($reportMode, ['detailed', 'simple'], true) ? $reportMode : 'detailed';
 
         $effectiveLocale = $langMode === 'en' ? 'en' : 'id';
 
@@ -731,6 +971,8 @@ class ReportService
                 : self::tr('app.app_name', [], $langMode);
 
             $summary = $this->getSummary($start, $end);
+            $incomeVsExpense = $this->getIncomeVsExpenseAnalysis($start, $end, $summary);
+            $customerArrivals = $this->getDailyCustomerArrivalAnalytics($start, $end);
             $dataset = $langMode === 'bilingual'
                 ? $this->buildBilingualDataset($type, $start, $end, $washerId, $summary)
                 : $this->getReportDataset($type, $start, $end, $washerId, $summary);
@@ -763,6 +1005,29 @@ class ReportService
                 ];
             })->all();
 
+            $arrivalSourceRows = collect($customerArrivals['rows']);
+            if ($arrivalSourceRows->count() > 31) {
+                $arrivalSourceRows = $arrivalSourceRows->slice(-31)->values();
+            }
+            $maxAbsDod = max(
+                10.0,
+                (float) $arrivalSourceRows->map(fn (array $r): float => abs((float) $r['dod_percent']))->max()
+            );
+            $maxShare = max(
+                1.0,
+                (float) $arrivalSourceRows->map(fn (array $r): float => (float) $r['share_percent'])->max()
+            );
+            $visualArrivalRows = $arrivalSourceRows->map(function (array $row) use ($dateFormat, $maxAbsDod, $maxShare): array {
+                $dod = (float) $row['dod_percent'];
+                $share = (float) $row['share_percent'];
+
+                return $row + [
+                    'formatted_date' => Carbon::parse((string) $row['date'])->format($dateFormat),
+                    'dod_bar_pct' => $dod !== 0.0 ? min(100, max(5, (int) round((abs($dod) / $maxAbsDod) * 100))) : 0,
+                    'share_bar_pct' => $share > 0.0 ? min(100, max(5, (int) round(($share / $maxShare) * 100))) : 0,
+                ];
+            })->all();
+
             $profitMargin = $summary['net_revenue'] > 0
                 ? round(($summary['net_profit'] / $summary['net_revenue']) * 100, 1)
                 : 0.0;
@@ -783,6 +1048,7 @@ class ReportService
             return [
                 'type' => $type,
                 'report_lang' => $langMode,
+                'report_mode' => $mode,
                 'doc_number' => sprintf('RPT/%s/%s', now('Asia/Jakarta')->format('Ymd'), $typeSlug),
                 'business_name' => $businessName,
                 'business_tagline' => $business->tagline,
@@ -795,11 +1061,15 @@ class ReportService
                 'end_date' => $end->format($dateFormat),
                 'generated_at' => DateTimeHelper::formatDisplay(now(), $dateTimeFormat).' WIB',
                 'summary' => $summary,
+                'income_vs_expense' => $incomeVsExpense,
+                'customer_arrivals' => $customerArrivals,
                 'profit_margin' => $profitMargin,
                 'dataset' => $dataset,
                 'daily_rows' => $dailyRows,
                 'visual_bar_rows' => $visualBarRows,
                 'visual_bar_total_days' => $dailyRows->count(),
+                'visual_arrival_rows' => $visualArrivalRows,
+                'visual_arrival_total_days' => count($customerArrivals['rows']),
                 'movement' => $movement,
                 'today_comparison' => $todayComparison,
                 'yesterday_comparison' => $yesterdayComparison,

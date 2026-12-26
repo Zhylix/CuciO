@@ -139,6 +139,16 @@
             background-color: #94a3b8;
             border-radius: 2px;
         }
+        .hbar-track {
+            width: 100%;
+            background-color: #e2e8f0;
+            height: 9px;
+            border-radius: 2px;
+        }
+        .hbar-green { height: 9px; background-color: #059669; }
+        .hbar-red { height: 9px; background-color: #e11d48; }
+        .hbar-amber { height: 9px; background-color: #d97706; }
+        .hbar-blue { height: 9px; background-color: #0284c7; }
         .notes-box {
             border: 1px solid #cbd5e1;
             background-color: #f8fafc;
@@ -250,6 +260,101 @@
                     <div class="kpi-hint">{{ $tr('reports.not_in_net_revenue', ['count' => $summary['unpaid_completed_count'] ?? 0]) }}</div>
                 </td>
             </tr>
+        </table>
+    @endif
+
+    @php
+        $ieData = $p['income_vs_expense'] ?? null;
+        $arrivalData = $p['customer_arrivals'] ?? null;
+        $visualArrivals = $p['visual_arrival_rows'] ?? [];
+    @endphp
+
+    @if(is_array($ieData))
+        @php
+            $ieCmp = $ieData['comparison'] ?? [];
+            $ieIncome = (int) ($ieCmp['income'] ?? 0);
+            $ieOpExp = (int) ($ieCmp['operational_expenses'] ?? 0);
+            $ieComm = (int) ($ieCmp['washer_commissions'] ?? 0);
+            $ieTotalExp = (int) ($ieCmp['total_expense'] ?? 0);
+            $ieNet = (int) ($ieCmp['net_result'] ?? 0);
+            $ieProfit = $ieNet >= 0;
+            $ieMax = max(1, $ieIncome, $ieTotalExp, abs($ieNet));
+            $ieStatusText = match ($ieCmp['status'] ?? 'breakeven') {
+                'profit' => $tr('reports.analytics.status_profit'),
+                'loss' => $tr('reports.analytics.status_loss'),
+                default => $tr('reports.analytics.status_breakeven'),
+            };
+        @endphp
+        <div class="section-title">{{ $tr('reports.executive.section_income_vs_expense') }} — {{ $ieStatusText }}</div>
+        <table class="data-table" style="margin-bottom: 10px;">
+            <thead>
+                <tr>
+                    <th style="width: 28%;">{{ $tr('reports.headers.metric') }}</th>
+                    <th style="width: 50%;">{{ $tr('reports.analytics.comparison_title') }}</th>
+                    <th style="width: 22%;" class="text-right">{{ $tr('reports.headers.amount') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>{{ $tr('reports.analytics.bar_income') }}</strong></td>
+                    <td><div class="hbar-track"><div class="hbar-green" style="width: {{ min(100, (int) round(($ieIncome / $ieMax) * 100)) }}%;"></div></div></td>
+                    <td class="text-right text-up"><strong>{{ \App\Support\Currency::idr($ieIncome) }}</strong></td>
+                </tr>
+                <tr>
+                    <td>{{ $tr('reports.analytics.bar_operational') }}</td>
+                    <td><div class="hbar-track"><div class="hbar-red" style="width: {{ min(100, (int) round(($ieOpExp / $ieMax) * 100)) }}%;"></div></div></td>
+                    <td class="text-right text-down">{{ \App\Support\Currency::idr($ieOpExp) }}</td>
+                </tr>
+                <tr>
+                    <td>{{ $tr('reports.analytics.bar_commissions') }}</td>
+                    <td><div class="hbar-track"><div class="hbar-amber" style="width: {{ min(100, (int) round(($ieComm / $ieMax) * 100)) }}%;"></div></div></td>
+                    <td class="text-right">{{ \App\Support\Currency::idr($ieComm) }}</td>
+                </tr>
+                <tr>
+                    <td><strong>{{ $tr('reports.analytics.bar_total_expense') }}</strong></td>
+                    <td><div class="hbar-track"><div class="hbar-red" style="width: {{ min(100, (int) round(($ieTotalExp / $ieMax) * 100)) }}%;"></div></div></td>
+                    <td class="text-right text-down"><strong>{{ \App\Support\Currency::idr($ieTotalExp) }}</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>{{ $ieProfit ? $tr('reports.analytics.bar_net_profit') : $tr('reports.analytics.bar_net_loss') }} ({{ $ieCmp['profit_margin_pct'] ?? 0 }}%)</strong></td>
+                    <td><div class="hbar-track"><div class="{{ $ieProfit ? 'hbar-blue' : 'hbar-red' }}" style="width: {{ min(100, (int) round((abs($ieNet) / $ieMax) * 100)) }}%;"></div></div></td>
+                    <td class="text-right {{ $ieProfit ? 'text-up' : 'text-down' }}"><strong>{{ $ieNet > 0 ? '+' . \App\Support\Currency::idr($ieNet) : \App\Support\Currency::idr($ieNet) }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+    @endif
+
+    @if(is_array($arrivalData) && !empty($visualArrivals))
+        @php $arrSum = $arrivalData['summary'] ?? []; @endphp
+        <div class="section-title">{{ $tr('reports.executive.section_customer_arrivals') }}</div>
+        <div class="chart-caption">
+            {{ $tr('reports.analytics.total_customers') }}: {{ $arrSum['total_customers'] ?? 0 }} {{ $tr('reports.analytics.customers_unit') }}
+            · {{ $tr('reports.analytics.avg_customers_day') }}: {{ $arrSum['avg_per_day'] ?? 0 }}
+        </div>
+        <table class="data-table" style="margin-bottom: 10px;">
+            <thead>
+                <tr>
+                    <th style="width: 13%;">{{ $tr('reports.headers.date') }}</th>
+                    <th style="width: 12%;" class="text-right">{{ $tr('reports.analytics.col_customers') }}</th>
+                    <th style="width: 16%;" class="text-right">{{ $tr('reports.analytics.col_dod_pct') }}</th>
+                    <th style="width: 14%;" class="text-right">{{ $tr('reports.analytics.col_share_pct') }}</th>
+                    <th style="width: 45%;">{{ $tr('reports.analytics.share_bar_label') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($visualArrivals as $aRow)
+                    @php $dod = (float) $aRow['dod_percent']; @endphp
+                    <tr>
+                        <td>{{ $aRow['formatted_date'] }}</td>
+                        <td class="text-right"><strong>{{ $aRow['customers'] }}</strong></td>
+                        <td class="text-right {{ $dod > 0 ? 'text-up' : ($dod < 0 ? 'text-down' : 'text-same') }}">
+                            {{ $dod > 0 ? '+' : '' }}{{ $dod }}%
+                        </td>
+                        <td class="text-right">{{ $aRow['share_percent'] }}%</td>
+                        <td><div class="hbar-track"><div class="hbar-blue" style="width: {{ $aRow['share_bar_pct'] }}%;"></div></div></td>
+                    </tr>
+                @endforeach
+            </tbody>
         </table>
     @endif
 
